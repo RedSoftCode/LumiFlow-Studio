@@ -169,47 +169,83 @@ function paintRingCanvas(
   const Y0 = H * 0.1592;
   const SW = W * 0.76;
   const SH = H * 0.6815;
-  const THICK = W * 0.014;
-  const GAP = W * 0.014;
+  const THICK = 11;
+  const GAP = 12;
+  const INSET = 10;
 
   const rects: Array<[number, number, number, number, Rgb]> = [];
   let idx = 0;
 
+  // Left edge (bottom -> top)
+  const leftSpan = SH - INSET * 2;
   for (let j = 0; j < nl; j++) {
-    const seg = SH / Math.max(1, nl);
-    rects.push([X0 - GAP - THICK, Y0 + SH - (j + 1) * seg + 1.5, THICK, Math.max(3, seg - 3), ring[idx++] || [28, 36, 56]]);
+    const seg = leftSpan / Math.max(1, nl);
+    const h = Math.max(4, seg - 3);
+    const y = Y0 + SH - INSET - (j + 1) * seg + 1.5;
+    rects.push([X0 - GAP - THICK, y, THICK, h, ring[idx++] || [28, 36, 56]]);
   }
+  // Top edge (left -> right)
+  const topSpan = SW - INSET * 2;
   for (let j = 0; j < nt; j++) {
-    const seg = SW / Math.max(1, nt);
-    rects.push([X0 + j * seg + 1.5, Y0 - GAP - THICK, Math.max(3, seg - 3), THICK, ring[idx++] || [28, 36, 56]]);
+    const seg = topSpan / Math.max(1, nt);
+    const w = Math.max(4, seg - 3);
+    const x = X0 + INSET + j * seg + 1.5;
+    rects.push([x, Y0 - GAP - THICK, w, THICK, ring[idx++] || [28, 36, 56]]);
   }
+  // Right edge (top -> bottom)
+  const rightSpan = SH - INSET * 2;
   for (let j = 0; j < nr; j++) {
-    const seg = SH / Math.max(1, nr);
-    rects.push([X0 + SW + GAP, Y0 + j * seg + 1.5, THICK, Math.max(3, seg - 3), ring[idx++] || [28, 36, 56]]);
+    const seg = rightSpan / Math.max(1, nr);
+    const h = Math.max(4, seg - 3);
+    const y = Y0 + INSET + j * seg + 1.5;
+    rects.push([X0 + SW + GAP, y, THICK, h, ring[idx++] || [28, 36, 56]]);
   }
+  // Bottom edge (right -> left)
+  const bottomSpan = SW - INSET * 2;
   for (let j = 0; j < nb; j++) {
-    const seg = SW / Math.max(1, nb);
-    rects.push([X0 + SW - (j + 1) * seg + 1.5, Y0 + SH + GAP, Math.max(3, seg - 3), THICK, ring[idx++] || [28, 36, 56]]);
+    const seg = bottomSpan / Math.max(1, nb);
+    const w = Math.max(4, seg - 3);
+    const x = X0 + SW - INSET - (j + 1) * seg + 1.5;
+    rects.push([x, Y0 + SH + GAP, w, THICK, ring[idx++] || [28, 36, 56]]);
   }
 
-  ctx.save();
-  ctx.globalAlpha = running ? 0.82 : 0.12;
-  ctx.filter = 'blur(26px)';
-  const stride = rects.length > 48 ? 2 : 1;
-  for (let i = 0; i < rects.length; i += stride) {
-    const [x, y, w, h, c] = rects[i];
-    ctx.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
-    ctx.fillRect(x - 10, y - 10, w + 20, h + 20);
+  // Soft radial-gradient ambient light halo (WebKitGTK/Safari safe — no ctx.filter)
+  if (running && rects.length > 0) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    const stride = Math.max(1, Math.floor(rects.length / 28));
+    const haloRadius = W * 0.11;
+    for (let i = 0; i < rects.length; i += stride) {
+      const [x, y, w, h, c] = rects[i];
+      const maxCh = Math.max(c[0], c[1], c[2]);
+      if (maxCh < 12) continue;
+      const cx = x + w * 0.5;
+      const cy = y + h * 0.5;
+      const alpha = Math.min(0.42, (maxCh / 255) * 0.36);
+      const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, haloRadius);
+      grad.addColorStop(0, `rgba(${c[0]},${c[1]},${c[2]},${alpha})`);
+      grad.addColorStop(0.45, `rgba(${c[0]},${c[1]},${c[2]},${alpha * 0.42})`);
+      grad.addColorStop(1, `rgba(${c[0]},${c[1]},${c[2]},0)`);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, haloRadius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
-  ctx.restore();
 
+  // Crisp individual LED bars
   ctx.save();
-  ctx.globalAlpha = running ? 0.96 : 0.34;
+  ctx.globalAlpha = running ? 0.96 : 0.28;
   for (let i = 0; i < rects.length; i++) {
     const [x, y, w, h, c] = rects[i];
     ctx.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
     ctx.beginPath();
-    ctx.roundRect(x, y, w, h, 4);
+    if (typeof ctx.roundRect === 'function') {
+      ctx.roundRect(x, y, w, h, 4.5);
+    } else {
+      ctx.rect(x, y, w, h);
+    }
     ctx.fill();
   }
   ctx.restore();
@@ -234,7 +270,9 @@ export function useLumiFlowEngine(
   source: SceneSourceId,
   settings: LumiFlowSettings,
   lamps: LumiLamp[],
-  onSourceChange?: (s: SceneSourceId) => void
+  onSourceChange?: (s: SceneSourceId) => void,
+  desktopRingColors?: Rgb[] | null,
+  desktopFps?: number | null
 ): EngineOutput {
   const effectiveLayout: [number, number, number, number] = useMemo(
     () =>
@@ -287,6 +325,8 @@ export function useLumiFlowEngine(
   const runningRef = useRef(running);
   const layoutRef = useRef(effectiveLayout);
   const zonesRef = useRef(precomputedZones);
+  const desktopRingRef = useRef<Rgb[] | null>(desktopRingColors ?? null);
+  const desktopFpsRef = useRef<number | null>(desktopFps ?? null);
 
   settingsRef.current = settings;
   lampsRef.current = lamps;
@@ -295,6 +335,8 @@ export function useLumiFlowEngine(
   runningRef.current = running;
   layoutRef.current = effectiveLayout;
   zonesRef.current = precomputedZones;
+  desktopRingRef.current = desktopRingColors ?? null;
+  desktopFpsRef.current = desktopFps ?? null;
 
   const attachPreviewCanvas = useCallback((canvas: HTMLCanvasElement | null) => {
     previewCanvasRef.current = canvas;
@@ -397,7 +439,12 @@ export function useLumiFlowEngine(
 
       frames++;
       if (now - fpsClock >= 1000) {
-        setMeasuredFps(runningRef.current ? Math.min(60, Math.round(frames * 2)) : 0);
+        const realFps = desktopFpsRef.current;
+        if (typeof realFps === 'number' && realFps >= 0) {
+          setMeasuredFps(runningRef.current ? Math.round(realFps) : 0);
+        } else {
+          setMeasuredFps(runningRef.current ? Math.min(60, Math.round(frames * 2)) : 0);
+        }
         frames = 0;
         fpsClock = now;
       }
@@ -442,9 +489,15 @@ export function useLumiFlowEngine(
       }
 
       let targetRing: Rgb[] = [];
+      const extRing = desktopRingRef.current;
 
       if (!isRunning) {
         targetRing = Array.from({ length: n }, () => [14, 18, 30] as Rgb);
+      } else if (extRing && extRing.length > 0 && curMode === 'sync') {
+        targetRing = Array.from({ length: n }, (_, i) => {
+          const srcIdx = Math.min(extRing.length - 1, Math.floor((i * extRing.length) / Math.max(1, n)));
+          return extRing[srcIdx];
+        });
       } else if (curMode === 'rainbow') {
         targetRing = buildRainbowTest(n, (t * 48) % 360);
       } else if (curMode === 'edges') {

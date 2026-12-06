@@ -37,23 +37,38 @@ export const M3Slider: React.FC<M3SliderProps> = ({
           {displayValue}
         </output>
       </div>
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        disabled={disabled}
-        onChange={(e) => onChange(parseFloat(e.target.value))}
-        className="m3-slider"
-        style={
-          {
-            '--slider-pct': `${pct}%`,
-            '--slider-from': accentFrom,
-            '--slider-to': accentTo,
-          } as React.CSSProperties
-        }
-      />
+
+      {/* Cross-platform M3 Expressive slider (identical on WebKitGTK, WebView2, Safari & Chrome) */}
+      <div className="group relative h-7 flex items-center select-none">
+        <div className="relative w-full h-3.5 rounded-full bg-slate-900/10 dark:bg-white/10 overflow-hidden">
+          <div
+            className="h-full rounded-full transition-[width] duration-75"
+            style={{
+              width: `${pct}%`,
+              background: `linear-gradient(90deg, ${accentFrom}, ${accentTo})`,
+            }}
+          />
+        </div>
+
+        {/* Expressive vertical pill handle */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-[7px] h-[24px] rounded-full bg-slate-900 dark:bg-white ring-2 ring-white/90 dark:ring-[#121625] shadow-[0_3px_10px_rgba(0,0,0,0.35)] transition-transform duration-150 group-hover:scale-y-110"
+          style={{ left: `calc(${pct}% * 0.96 + 2%)` }}
+        />
+
+        <input
+          type="range"
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          disabled={disabled}
+          aria-label={label}
+          onChange={(e) => onChange(parseFloat(e.target.value))}
+          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer m-0"
+        />
+      </div>
     </div>
   );
 };

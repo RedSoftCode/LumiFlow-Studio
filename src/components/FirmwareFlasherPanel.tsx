@@ -93,10 +93,22 @@ export const FirmwareFlasherPanel: React.FC<FirmwareFlasherPanelProps> = ({
   }, [desktopMode, flashing]);
 
   useEffect(() => {
-    if (desktopMode) {
+    if (!desktopMode) return;
+    const id = window.setTimeout(() => {
       void scanDesktopUsb();
+    }, running ? 50 : 350);
+    return () => window.clearTimeout(id);
+  }, [desktopMode, running, scanDesktopUsb]);
+
+  const handleStopAndScan = () => {
+    onStopSync();
+    if (desktopMode) {
+      setDesktopBusy(false);
+      window.setTimeout(() => {
+        void scanDesktopUsb();
+      }, 400);
     }
-  }, [desktopMode, scanDesktopUsb]);
+  };
 
   // Browser preview flashing animation
   useEffect(() => {
@@ -411,7 +423,7 @@ export const FirmwareFlasherPanel: React.FC<FirmwareFlasherPanelProps> = ({
           {usbBusy ? (
             <button
               type="button"
-              onClick={onStopSync}
+              onClick={handleStopAndScan}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-[13px] font-medium bg-amber-500/18 text-amber-700 dark:text-amber-300 hover:bg-amber-500/26 transition-colors cursor-pointer whitespace-nowrap"
             >
               <AlertTriangle className="w-3.5 h-3.5" />

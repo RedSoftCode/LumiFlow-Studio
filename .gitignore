@@ -6,6 +6,7 @@ target/
 firmware/.pio/
 app/src-tauri/icons/
 app/src-tauri/gen/
+public/assets/aistudio/
 .DS_Store
 *.log
 .env*

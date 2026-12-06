@@ -49,6 +49,8 @@ interface SyncStudioProps {
   attachPreviewCanvas: (c: HTMLCanvasElement | null) => void;
   attachRingCanvas: (c: HTMLCanvasElement | null) => void;
   onOpenLumiSpace: () => void;
+  desktopMode?: boolean;
+  onForgetScreen?: () => void;
 }
 
 export const SyncStudio: React.FC<SyncStudioProps> = ({
@@ -76,6 +78,8 @@ export const SyncStudio: React.FC<SyncStudioProps> = ({
   attachPreviewCanvas,
   attachRingCanvas,
   onOpenLumiSpace,
+  desktopMode = false,
+  onForgetScreen,
 }) => {
   const t = (k: string) => TRANSLATIONS[lang][k] || k;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -126,9 +130,18 @@ export const SyncStudio: React.FC<SyncStudioProps> = ({
           </p>
         </div>
 
-        {/* Screen Capture Real Action */}
+        {/* Screen Capture / Desktop Monitor Switcher */}
         <div className="flex items-center gap-2.5 shrink-0">
-          {screenStreamActive ? (
+          {desktopMode ? (
+            <button
+              type="button"
+              onClick={onForgetScreen}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-[13.5px] font-medium m3-glass text-slate-800 dark:text-slate-100 hover:bg-white/90 dark:hover:bg-white/12 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Monitor className="w-4 h-4 text-[#356BF5] dark:text-[#7AA9FF]" />
+              <span>{lang === 'fr' ? 'Changer d’écran' : 'Change screen'}</span>
+            </button>
+          ) : screenStreamActive ? (
             <button
               type="button"
               onClick={onStopScreenCapture}
@@ -300,7 +313,7 @@ export const SyncStudio: React.FC<SyncStudioProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-2 overflow-x-auto max-w-full py-1">
+            <div className="flex flex-wrap items-center gap-1.5 max-w-full">
               {areaLamps.slice(0, 5).map((lamp) => {
                 const segs = lampColors[lamp.uid] || [[40, 50, 75]];
                 const c = segs[0] || [40, 50, 75];
@@ -318,7 +331,7 @@ export const SyncStudio: React.FC<SyncStudioProps> = ({
                           running && lamp.enabled ? rgbCss(c) : 'rgba(148,163,184,0.4)',
                       }}
                     />
-                    <span className="text-[12px] font-medium text-slate-700 dark:text-slate-200 max-w-[110px] truncate">
+                    <span className="text-[12px] font-medium text-slate-700 dark:text-slate-200 max-w-[125px] truncate">
                       {lamp.name}
                     </span>
                   </button>

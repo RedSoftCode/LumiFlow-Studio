@@ -3,6 +3,12 @@
 The desktop application and the board firmware maintain independent version numbers.
 Firmware history: [`firmware/CHANGELOG.md`](firmware/CHANGELOG.md).
 
+## 2.0.1
+
+- **WebKitGTK Linux rendering fix**: replaced unsupported Canvas `ctx.filter` blur with radial-gradient light blooms around the screen preview so the LED ring and ambient halo render smoothly with aligned corners on Linux AppImage.
+- **Dark-mode dropdowns & sliders**: styled native `<select>` elements and rebuilt tactile M3 sliders with cross-platform HTML tracks for crisp contrast on Linux WebKitGTK.
+- **Synchro & USB flasher polish**: removed horizontal scrollbar on active lamp chips, added native "Changer d’écran" action on desktop, streamed real Rust colors/FPS to the preview, and auto-rescanned the USB board after stopping sync.
+
 ## 2.0.0
 
 - **LumiFlow Studio V2**: redesigned Material 3 Expressive desktop interface with translucent frosted-glass surfaces, adaptive ambient backdrop, and Light / Dark themes.

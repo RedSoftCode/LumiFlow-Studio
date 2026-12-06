@@ -7,6 +7,7 @@ import {
   LumiFlowSettings,
   NavTab,
   PresetId,
+  Rgb,
   SceneSourceId,
   SyncMode,
 } from './types/lumiflow';
@@ -16,7 +17,7 @@ import {
   DEFAULT_LAMPS,
   DEFAULT_SETTINGS,
 } from './data/defaults';
-import { PRESET_VALUES } from './engine/colorMath';
+import { hexToRgb, PRESET_VALUES } from './engine/colorMath';
 import { computeAutoRingArc } from './engine/zones';
 import { useLumiFlowEngine } from './engine/useLumiFlowEngine';
 import {
@@ -69,6 +70,8 @@ export default function App() {
   const [source, setSource] = useState<SceneSourceId>('aurora');
   const [askCloseModal, setAskCloseModal] = useState<boolean>(false);
   const [rememberClose, setRememberClose] = useState<boolean>(false);
+  const [desktopRingColors, setDesktopRingColors] = useState<Rgb[] | null>(null);
+  const [desktopFps, setDesktopFps] = useState<number | null>(null);
 
   const desktopHydratedRef = useRef(false);
   const lastDesktopErrorRef = useRef<string>('');
@@ -137,6 +140,12 @@ export default function App() {
         }
         setRunning(Boolean(snap.running));
         setAskCloseModal(Boolean(snap.ask_close));
+        if (snap.colors && snap.colors.length > 0) {
+          setDesktopRingColors(snap.colors.map(hexToRgb));
+        }
+        if (typeof snap.fps === 'number') {
+          setDesktopFps(snap.fps);
+        }
         desktopHydratedRef.current = true;
       } catch {
         desktopHydratedRef.current = true;
@@ -151,6 +160,14 @@ export default function App() {
         if (!alive) return;
         setRunning(Boolean(snap.running));
         setAskCloseModal(Boolean(snap.ask_close));
+        if (snap.running && snap.colors && snap.colors.length > 0) {
+          setDesktopRingColors(snap.colors.map(hexToRgb));
+        } else if (!snap.running) {
+          setDesktopRingColors(null);
+        }
+        if (typeof snap.fps === 'number') {
+          setDesktopFps(snap.running ? snap.fps : 0);
+        }
         if (snap.state.v === 'error' && snap.state.msg && snap.state.msg !== lastDesktopErrorRef.current) {
           lastDesktopErrorRef.current = snap.state.msg;
           showToast(snap.state.msg);
@@ -160,7 +177,7 @@ export default function App() {
       } catch {
         // Ignore transient poll errors
       }
-    }, 800);
+    }, 250);
 
     return () => {
       alive = false;
@@ -248,13 +265,25 @@ export default function App() {
     return () => window.clearInterval(id);
   }, [bridges]);
 
+  const handleForgetScreen = useCallback(() => {
+    if (!desktopMode) return;
+    void tauriBridge.forgetScreen().catch(() => {});
+    showToast(
+      lang === 'fr'
+        ? 'Sélection d’écran réinitialisée.'
+        : 'Screen selection reset.'
+    );
+  }, [desktopMode, lang, showToast]);
+
   const engine = useLumiFlowEngine(
     running,
     mode,
     source,
     settings,
     lamps,
-    setSource
+    setSource,
+    desktopRingColors,
+    desktopFps
   );
 
   const handleUpdateSettings = useCallback((patch: Partial<LumiFlowSettings>) => {
@@ -522,6 +551,8 @@ export default function App() {
             attachPreviewCanvas={engine.attachPreviewCanvas}
             attachRingCanvas={engine.attachRingCanvas}
             onOpenLumiSpace={() => setActiveTab('lumispace')}
+            desktopMode={desktopMode}
+            onForgetScreen={handleForgetScreen}
           />
         )}
 
