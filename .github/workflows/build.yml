@@ -30,7 +30,13 @@ jobs:
             publish=true
           elif [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then
             if gh release view "v$version" >/dev/null 2>&1; then
-              echo "v$version is already published"
+              assets=$(gh release view "v$version" --json assets --jq '.assets | length')
+              if [ "$assets" -eq 0 ]; then
+                echo "v$version exists without assets: publishing build artifacts"
+                publish=true
+              else
+                echo "v$version is already published with $assets assets"
+              fi
             else
               awk -v v="## $version" '$0==v{f=1;next} /^## /{f=0} f' CHANGELOG.md > notes.md
               gh release create "v$version" --target "$GITHUB_SHA" --title "LumiFlow Studio $version" --notes-file notes.md
@@ -65,7 +71,7 @@ jobs:
 
       - name: Build Studio UI
         run: |
-          npm install --no-audit --no-fund
+          npm install --no-audit --no-fund --legacy-peer-deps
           npm run build
 
       - name: Linux dependencies
