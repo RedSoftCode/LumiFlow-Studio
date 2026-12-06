@@ -1,0 +1,171 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Outfit", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+:root {
+  --surface-canvas: #f4f6fb;
+  --surface-container: rgba(255, 255, 255, 0.74);
+  --surface-container-high: rgba(255, 255, 255, 0.9);
+  --surface-container-low: rgba(240, 243, 250, 0.72);
+  --outline-subtle: rgba(15, 23, 42, 0.08);
+  --outline-strong: rgba(15, 23, 42, 0.16);
+  --on-surface: #0f1421;
+  --on-surface-muted: #525d73;
+  --accent-primary: #356bf5;
+  --accent-secondary: #7c6bff;
+  --accent-tonal: rgba(53, 107, 245, 0.12);
+  --glass-blur: 28px;
+}
+
+.dark {
+  --surface-canvas: #0b0d14;
+  --surface-container: rgba(22, 25, 37, 0.64);
+  --surface-container-high: rgba(31, 35, 52, 0.78);
+  --surface-container-low: rgba(16, 18, 28, 0.56);
+  --outline-subtle: rgba(255, 255, 255, 0.08);
+  --outline-strong: rgba(255, 255, 255, 0.16);
+  --on-surface: #f1f4fa;
+  --on-surface-muted: #98a2b8;
+  --accent-primary: #669cff;
+  --accent-secondary: #a292ff;
+  --accent-tonal: rgba(102, 156, 255, 0.16);
+  --glass-blur: 32px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  font-family: var(--font-sans);
+  background-color: var(--surface-canvas);
+  color: var(--on-surface);
+  overflow-x: hidden;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Material 3 Expressive Frosted Glass Surfaces */
+.m3-glass {
+  background: var(--surface-container);
+  backdrop-filter: blur(var(--glass-blur)) saturate(145%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(145%);
+  border: 1px solid var(--outline-subtle);
+}
+
+.m3-glass-elevated {
+  background: var(--surface-container-high);
+  backdrop-filter: blur(calc(var(--glass-blur) + 8px)) saturate(160%);
+  -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 8px)) saturate(160%);
+  border: 1px solid var(--outline-strong);
+}
+
+.m3-glass-subtle {
+  background: var(--surface-container-low);
+  backdrop-filter: blur(18px) saturate(130%);
+  -webkit-backdrop-filter: blur(18px) saturate(130%);
+  border: 1px solid var(--outline-subtle);
+}
+
+/* Material 3 Expressive Thick Tactile Slider */
+.m3-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 14px;
+  border-radius: 999px;
+  outline: none;
+  cursor: pointer;
+  background: transparent;
+}
+
+.m3-slider::-webkit-slider-runnable-track {
+  height: 14px;
+  border-radius: 999px;
+  background: linear-gradient(
+      90deg,
+      var(--slider-from, #4b86ff) 0%,
+      var(--slider-to, #9a8bff) 100%
+    )
+    0 / var(--slider-pct, 50%) 100% no-repeat,
+    var(--outline-subtle);
+  transition: background-size 80ms linear;
+}
+
+.m3-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 6px;
+  height: 26px;
+  margin-top: -6px;
+  border-radius: 999px;
+  background: var(--on-surface);
+  box-shadow: 0 0 0 3px var(--surface-canvas), 0 4px 12px rgba(0, 0, 0, 0.35);
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), width 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.m3-slider:hover::-webkit-slider-thumb,
+.m3-slider:active::-webkit-slider-thumb {
+  transform: scaleY(1.08);
+  width: 8px;
+}
+
+.m3-slider::-moz-range-track {
+  height: 14px;
+  border-radius: 999px;
+  background: var(--outline-subtle);
+}
+
+.m3-slider::-moz-range-progress {
+  height: 14px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--slider-from, #4b86ff), var(--slider-to, #9a8bff));
+}
+
+.m3-slider::-moz-range-thumb {
+  width: 6px;
+  height: 26px;
+  border: none;
+  border-radius: 999px;
+  background: var(--on-surface);
+  box-shadow: 0 0 0 3px var(--surface-canvas), 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+/* Custom sleek scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--outline-strong);
+  border-radius: 999px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

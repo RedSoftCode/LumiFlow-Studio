@@ -1,0 +1,6 @@
+{
+  "name": "LumiFlow — Studio Ambiscape",
+  "description": "Contrôleur d'éclairage ambiant et d'espaces Ambiscape multi-ponts inspiré de Material 3 Expressive pour rubans LED, ponts ESP-NOW, WLED, Govee et DMX.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
