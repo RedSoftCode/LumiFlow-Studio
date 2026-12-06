@@ -2,6 +2,10 @@ node_modules/
 build/
 dist/
 coverage/
+target/
+firmware/.pio/
+app/src-tauri/icons/
+app/src-tauri/gen/
 .DS_Store
 *.log
 .env*

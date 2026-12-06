@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -8,6 +8,7 @@ import {
   Usb,
 } from 'lucide-react';
 import { BridgeDevice, Lang } from '../types/lumiflow';
+import { isTauriDesktop, tauriBridge } from '../bridge/tauri';
 
 type BoardKind = 'lamp' | 'new' | 'other' | 'none';
 
@@ -20,8 +21,8 @@ interface FirmwareFlasherPanelProps {
   onBridgeFirmwareUpdated: (bridgeId: string, newFw: string) => void;
 }
 
-const BUNDLED_LAMP_FW = '0.4.2';
-const BUNDLED_BRIDGE_FW = '0.4.3';
+const DEFAULT_LAMP_FW = '0.4.2';
+const DEFAULT_BRIDGE_FW = '0.4.3';
 
 export const FirmwareFlasherPanel: React.FC<FirmwareFlasherPanelProps> = ({
   lang,
@@ -31,24 +32,75 @@ export const FirmwareFlasherPanel: React.FC<FirmwareFlasherPanelProps> = ({
   bridges,
   onBridgeFirmwareUpdated,
 }) => {
-  const [boardKind, setBoardKind] = useState<BoardKind>('lamp');
-  const [boardFw, setBoardFw] = useState<string>('0.4.1');
-  const [boardPort] = useState<string>('/dev/ttyACM0');
+  const desktopMode = isTauriDesktop();
+
+  const [boardKind, setBoardKind] = useState<BoardKind>(desktopMode ? 'none' : 'lamp');
+  const [boardFw, setBoardFw] = useState<string>(desktopMode ? '' : '0.4.1');
+  const [boardPort, setBoardPort] = useState<string>(desktopMode ? '' : '/dev/ttyACM0');
+  const [bundledFw, setBundledFw] = useState<string | null>(DEFAULT_LAMP_FW);
+  const [desktopBusy, setDesktopBusy] = useState<boolean>(false);
+  const [desktopUpdateAvailable, setDesktopUpdateAvailable] = useState<boolean>(false);
+
   const [scanning, setScanning] = useState(false);
   const [flashing, setFlashing] = useState(false);
   const [flashPct, setFlashPct] = useState(0);
   const [flashStage, setFlashStage] = useState<string>('');
   const [flashDoneMsg, setFlashDoneMsg] = useState<string | null>(null);
+  const [flashErrorMsg, setFlashErrorMsg] = useState<string | null>(null);
 
   // Per-bridge OTA update progress
   const [updatingBridgeId, setUpdatingBridgeId] = useState<string | null>(null);
   const [bridgePct, setBridgePct] = useState(0);
 
-  const usbBusy = running && isSerialDriver && !flashing;
-  const needsUpdate = boardKind === 'lamp' && boardFw !== BUNDLED_LAMP_FW;
+  const usbBusy = (desktopMode ? desktopBusy : running && isSerialDriver) && !flashing;
+  const activeBundledFw = bundledFw || DEFAULT_LAMP_FW;
+  const needsUpdate = desktopMode
+    ? boardKind === 'lamp' && desktopUpdateAvailable
+    : boardKind === 'lamp' && boardFw !== activeBundledFw;
+
+  const scanDesktopUsb = useCallback(async () => {
+    if (!desktopMode || flashing) return;
+    setScanning(true);
+    setFlashErrorMsg(null);
+    try {
+      const res = await tauriBridge.lampScan();
+      setDesktopBusy(Boolean(res.busy));
+      if (res.busy) {
+        return;
+      }
+      setBundledFw(res.bundled ?? null);
+      const boards = res.boards || [];
+      const primary =
+        boards.find((b) => b.kind === 'lamp') ||
+        boards.find((b) => b.kind === 'new') ||
+        boards[0];
+      if (!primary) {
+        setBoardKind('none');
+        setBoardPort('');
+        setBoardFw('');
+        setDesktopUpdateAvailable(false);
+      } else {
+        setBoardKind(primary.kind);
+        setBoardPort(primary.port);
+        setBoardFw(primary.fw || '');
+        setDesktopUpdateAvailable(Boolean(primary.update));
+      }
+    } catch (err) {
+      setFlashErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setScanning(false);
+    }
+  }, [desktopMode, flashing]);
 
   useEffect(() => {
-    if (!flashing) return;
+    if (desktopMode) {
+      void scanDesktopUsb();
+    }
+  }, [desktopMode, scanDesktopUsb]);
+
+  // Browser preview flashing animation
+  useEffect(() => {
+    if (desktopMode || !flashing) return;
     let pct = 0;
     const id = window.setInterval(() => {
       pct = Math.min(100, pct + Math.floor(Math.random() * 14) + 8);
@@ -79,34 +131,90 @@ export const FirmwareFlasherPanel: React.FC<FirmwareFlasherPanelProps> = ({
           const wasNew = boardKind === 'new' || boardKind === 'other';
           setFlashing(false);
           setBoardKind('lamp');
-          setBoardFw(BUNDLED_LAMP_FW);
+          setBoardFw(activeBundledFw);
           setFlashDoneMsg(
             wasNew
               ? lang === 'fr'
                 ? 'Installé. Appuyez sur le bouton RST de la carte pour la démarrer.'
                 : 'Installed. Press the RST button on the board to start it.'
               : lang === 'fr'
-                ? `Carte mise à jour vers le firmware ${BUNDLED_LAMP_FW} et prête.`
-                : `Board updated to firmware ${BUNDLED_LAMP_FW} and ready.`
+                ? `Carte mise à jour vers le firmware ${activeBundledFw} et prête.`
+                : `Board updated to firmware ${activeBundledFw} and ready.`
           );
         }, 350);
       }
     }, 260);
     return () => window.clearInterval(id);
-  }, [flashing, boardKind, lang]);
+  }, [desktopMode, flashing, boardKind, lang, activeBundledFw]);
 
   const handleScanUsb = () => {
     if (flashing) return;
-    setScanning(true);
     setFlashDoneMsg(null);
+    setFlashErrorMsg(null);
+    if (desktopMode) {
+      void scanDesktopUsb();
+      return;
+    }
+    setScanning(true);
     setTimeout(() => {
       setScanning(false);
     }, 450);
   };
 
-  const handleStartFlash = () => {
+  const handleStartFlash = async () => {
     if (usbBusy || flashing) return;
     setFlashDoneMsg(null);
+    setFlashErrorMsg(null);
+
+    if (desktopMode) {
+      if (!boardPort) return;
+      setFlashing(true);
+      setFlashPct(2);
+      setFlashStage(
+        lang === 'fr'
+          ? 'Préparation du Bootloader ROM ESP32-S2…'
+          : 'Preparing ESP32-S2 ROM Bootloader…'
+      );
+
+      const pollId = window.setInterval(async () => {
+        try {
+          const p = await tauriBridge.lampProgress();
+          setFlashPct(p);
+          if (p > 0 && p < 100) {
+            setFlashStage(
+              lang === 'fr'
+                ? `Écriture SLIP FLASH_DATA · ${p} %`
+                : `Writing SLIP FLASH_DATA · ${p}%`
+            );
+          }
+        } catch {
+          // Ignore transient poll errors
+        }
+      }, 250);
+
+      try {
+        const res = await tauriBridge.lampInstall(boardPort);
+        window.clearInterval(pollId);
+        setFlashPct(100);
+        setFlashing(false);
+        setFlashDoneMsg(
+          res.press_rst
+            ? lang === 'fr'
+              ? 'Installé. Appuyez sur le bouton RST de la carte pour la démarrer.'
+              : 'Installed. Press the RST button on the board to start it.'
+            : lang === 'fr'
+              ? `Carte mise à jour vers le firmware ${res.fw || activeBundledFw} et prête.`
+              : `Board updated to firmware ${res.fw || activeBundledFw} and ready.`
+        );
+        void scanDesktopUsb();
+      } catch (err) {
+        window.clearInterval(pollId);
+        setFlashing(false);
+        setFlashErrorMsg(err instanceof Error ? err.message : String(err));
+      }
+      return;
+    }
+
     setFlashPct(4);
     setFlashing(true);
   };
@@ -122,7 +230,7 @@ export const FirmwareFlasherPanel: React.FC<FirmwareFlasherPanelProps> = ({
       if (pct >= 100) {
         window.clearInterval(id);
         setTimeout(() => {
-          onBridgeFirmwareUpdated(bridge.id, BUNDLED_BRIDGE_FW);
+          onBridgeFirmwareUpdated(bridge.id, DEFAULT_BRIDGE_FW);
           setUpdatingBridgeId(null);
           setBridgePct(0);
         }, 300);
@@ -160,10 +268,14 @@ export const FirmwareFlasherPanel: React.FC<FirmwareFlasherPanelProps> = ({
         desc:
           lang === 'fr'
             ? `ESP32-S2 Mini sur ${boardPort} · firmware ${boardFw}${
-                needsUpdate ? ` (version ${BUNDLED_LAMP_FW} incluse disponible).` : ' (à jour).'
+                needsUpdate
+                  ? ` (version ${activeBundledFw} incluse disponible).`
+                  : ' (à jour).'
               }`
             : `ESP32-S2 Mini on ${boardPort} · firmware ${boardFw}${
-                needsUpdate ? ` (bundled ${BUNDLED_LAMP_FW} available).` : ' (up to date).'
+                needsUpdate
+                  ? ` (bundled ${activeBundledFw} available).`
+                  : ' (up to date).'
               }`,
       };
     }
@@ -173,8 +285,8 @@ export const FirmwareFlasherPanel: React.FC<FirmwareFlasherPanelProps> = ({
         tone: 'text-amber-600 dark:text-amber-300',
         desc:
           lang === 'fr'
-            ? `Nouvelle carte ESP32-S2 prête pour sa première installation (firmware ${BUNDLED_LAMP_FW}).`
-            : `Fresh ESP32-S2 board ready for initial flash (firmware ${BUNDLED_LAMP_FW}).`,
+            ? `Nouvelle carte ESP32-S2 sur ${boardPort || 'USB'} prête pour sa première installation (firmware ${activeBundledFw}).`
+            : `Fresh ESP32-S2 board on ${boardPort || 'USB'} ready for initial flash (firmware ${activeBundledFw}).`,
       };
     }
     if (boardKind === 'other') {
@@ -197,6 +309,10 @@ export const FirmwareFlasherPanel: React.FC<FirmwareFlasherPanelProps> = ({
     };
   })();
 
+  const canFlash =
+    (!desktopMode || bundledFw !== null) &&
+    (needsUpdate || boardKind === 'new' || boardKind === 'other');
+
   return (
     <section className="m3-glass rounded-[32px] p-6 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -210,29 +326,30 @@ export const FirmwareFlasherPanel: React.FC<FirmwareFlasherPanelProps> = ({
             </h2>
             <p className="text-[12.5px] text-slate-500 dark:text-slate-400">
               {lang === 'fr'
-                ? `Flash natif ROM Bootloader ESP32-S2 (SLIP) · Firmware embarqué v${BUNDLED_LAMP_FW} / Pont v${BUNDLED_BRIDGE_FW}`
-                : `Native ESP32-S2 ROM Bootloader flasher (SLIP) · Bundled v${BUNDLED_LAMP_FW} / Bridge v${BUNDLED_BRIDGE_FW}`}
+                ? `Flash natif ROM Bootloader ESP32-S2 (SLIP) · Firmware embarqué v${activeBundledFw} / Pont v${DEFAULT_BRIDGE_FW}`
+                : `Native ESP32-S2 ROM Bootloader flasher (SLIP) · Bundled v${activeBundledFw} / Bridge v${DEFAULT_BRIDGE_FW}`}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          {/* Interactive state selector for testing all LumiFlow hardware states */}
-          <select
-            aria-label={lang === 'fr' ? 'État simulé de la carte USB' : 'USB board state'}
-            value={boardKind}
-            disabled={flashing}
-            onChange={(e) => {
-              setBoardKind(e.target.value as BoardKind);
-              setFlashDoneMsg(null);
-            }}
-            className="px-3 py-1.5 rounded-full text-[12px] bg-slate-900/6 dark:bg-[#1E2334] text-slate-700 dark:text-slate-200 outline-none cursor-pointer"
-          >
-            <option value="lamp">{lang === 'fr' ? 'Carte LumiFlow' : 'LumiFlow board'}</option>
-            <option value="new">{lang === 'fr' ? 'Carte neuve' : 'Fresh board'}</option>
-            <option value="other">{lang === 'fr' ? 'Firmware inconnu' : 'Unknown FW'}</option>
-            <option value="none">{lang === 'fr' ? 'Débranchée' : 'Unplugged'}</option>
-          </select>
+          {!desktopMode && (
+            <select
+              aria-label={lang === 'fr' ? 'État simulé de la carte USB' : 'USB board state'}
+              value={boardKind}
+              disabled={flashing}
+              onChange={(e) => {
+                setBoardKind(e.target.value as BoardKind);
+                setFlashDoneMsg(null);
+              }}
+              className="px-3 py-1.5 rounded-full text-[12px] bg-slate-900/6 dark:bg-[#1E2334] text-slate-700 dark:text-slate-200 outline-none cursor-pointer"
+            >
+              <option value="lamp">{lang === 'fr' ? 'Carte LumiFlow' : 'LumiFlow board'}</option>
+              <option value="new">{lang === 'fr' ? 'Carte neuve' : 'Fresh board'}</option>
+              <option value="other">{lang === 'fr' ? 'Firmware inconnu' : 'Unknown FW'}</option>
+              <option value="none">{lang === 'fr' ? 'Débranchée' : 'Unplugged'}</option>
+            </select>
+          )}
 
           <button
             type="button"
@@ -283,6 +400,13 @@ export const FirmwareFlasherPanel: React.FC<FirmwareFlasherPanelProps> = ({
           </div>
         )}
 
+        {flashErrorMsg && (
+          <div className="flex items-center gap-2 text-[13px] text-rose-500">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{flashErrorMsg}</span>
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center gap-2.5 pt-1">
           {usbBusy ? (
             <button
@@ -298,10 +422,10 @@ export const FirmwareFlasherPanel: React.FC<FirmwareFlasherPanelProps> = ({
               </span>
             </button>
           ) : (
-            (needsUpdate || boardKind === 'new' || boardKind === 'other') && (
+            canFlash && (
               <button
                 type="button"
-                onClick={handleStartFlash}
+                onClick={() => void handleStartFlash()}
                 disabled={flashing}
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-[13px] font-medium bg-[#356BF5] text-white hover:bg-[#2A5DE0] disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap"
               >
@@ -309,8 +433,8 @@ export const FirmwareFlasherPanel: React.FC<FirmwareFlasherPanelProps> = ({
                 <span>
                   {boardKind === 'lamp'
                     ? lang === 'fr'
-                      ? `Mettre à jour vers ${BUNDLED_LAMP_FW}`
-                      : `Update board to ${BUNDLED_LAMP_FW}`
+                      ? `Mettre à jour vers ${activeBundledFw}`
+                      : `Update board to ${activeBundledFw}`
                     : lang === 'fr'
                       ? 'Installer LumiFlow sur la carte'
                       : 'Install LumiFlow on board'}
@@ -332,7 +456,7 @@ export const FirmwareFlasherPanel: React.FC<FirmwareFlasherPanelProps> = ({
           <div className="divide-y divide-slate-900/8 dark:divide-white/8">
             {espBridges.map((br) => {
               const isUpdating = updatingBridgeId === br.id;
-              const upToDate = br.fw === BUNDLED_BRIDGE_FW;
+              const upToDate = br.fw === DEFAULT_BRIDGE_FW;
               return (
                 <div
                   key={br.id}
@@ -373,8 +497,8 @@ export const FirmwareFlasherPanel: React.FC<FirmwareFlasherPanelProps> = ({
                       <Download className="w-3.5 h-3.5" />
                       <span>
                         {lang === 'fr'
-                          ? `Mettre à jour (${BUNDLED_BRIDGE_FW})`
-                          : `Update (${BUNDLED_BRIDGE_FW})`}
+                          ? `Mettre à jour (${DEFAULT_BRIDGE_FW})`
+                          : `Update (${DEFAULT_BRIDGE_FW})`}
                       </span>
                     </button>
                   )}

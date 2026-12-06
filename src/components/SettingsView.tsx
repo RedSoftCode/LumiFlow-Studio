@@ -301,16 +301,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </p>
               </div>
             </div>
-            <div className="pt-3 border-t border-slate-900/8 dark:border-white/8 text-[12.5px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span>ESP-NOW (UDP 4210)</span>
-              <span aria-hidden="true">·</span>
-              <span>WLED (DDP 4048)</span>
-              <span aria-hidden="true">·</span>
-              <span>Govee LAN</span>
-              <span aria-hidden="true">·</span>
-              <span>sACN / Art-Net</span>
-              <span aria-hidden="true">·</span>
-              <span>MQTT Home Assistant</span>
+            <div className="pt-3 border-t border-slate-900/8 dark:border-white/8 text-[12.5px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span>ESP-NOW (UDP 4210)</span>
+                <span aria-hidden="true">·</span>
+                <span>WLED (DDP 4048)</span>
+                <span aria-hidden="true">·</span>
+                <span>Govee LAN</span>
+                <span aria-hidden="true">·</span>
+                <span>sACN / Art-Net</span>
+                <span aria-hidden="true">·</span>
+                <span>MQTT Home Assistant</span>
+              </div>
+              <a
+                href="https://github.com/RedSoftCode/LumiFlow-Studio"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-mono text-[12px] text-[#356BF5] dark:text-[#86B4FF] hover:underline whitespace-nowrap shrink-0"
+              >
+                github.com/RedSoftCode/LumiFlow-Studio
+              </a>
             </div>
           </section>
         </div>

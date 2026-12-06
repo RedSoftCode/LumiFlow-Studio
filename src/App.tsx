@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import {
   LumiLamp,
   BridgeDevice,
@@ -19,6 +19,12 @@ import {
 import { PRESET_VALUES } from './engine/colorMath';
 import { computeAutoRingArc } from './engine/zones';
 import { useLumiFlowEngine } from './engine/useLumiFlowEngine';
+import {
+  isTauriDesktop,
+  mapRawSettingsToStudio,
+  mapStudioSettingsToRaw,
+  tauriBridge,
+} from './bridge/tauri';
 import { AmbientBackdrop } from './components/AmbientBackdrop';
 import { NavigationRail } from './components/NavigationRail';
 import { SyncStudio } from './components/SyncStudio';
@@ -51,15 +57,21 @@ function loadState(): Partial<PersistedState> {
 
 export default function App() {
   const initial = loadState();
+  const desktopMode = isTauriDesktop();
 
   const [activeTab, setActiveTab] = useState<NavTab>('sync');
   const [lang, setLang] = useState<Lang>(initial.lang || 'fr');
   const [dark, setDark] = useState<boolean>(initial.dark ?? true);
   const [glassBlur, setGlassBlur] = useState<number>(initial.glassBlur ?? 30);
 
-  const [running, setRunning] = useState<boolean>(true);
+  const [running, setRunning] = useState<boolean>(!desktopMode);
   const [mode, setMode] = useState<SyncMode>('sync');
   const [source, setSource] = useState<SceneSourceId>('aurora');
+  const [askCloseModal, setAskCloseModal] = useState<boolean>(false);
+  const [rememberClose, setRememberClose] = useState<boolean>(false);
+
+  const desktopHydratedRef = useRef(false);
+  const lastDesktopErrorRef = useRef<string>('');
 
   const [settings, setSettings] = useState<LumiFlowSettings>({
     ...DEFAULT_SETTINGS,
@@ -109,6 +121,125 @@ export default function App() {
       // Storage unavailable
     }
   }, [lang, dark, glassBlur, settings, bridges, lamps, areas, activeAreaId]);
+
+  // Hydrate and poll native Rust/Tauri state when running inside the desktop app
+  useEffect(() => {
+    if (!desktopMode) return;
+    let alive = true;
+
+    const hydrate = async () => {
+      try {
+        const snap = await tauriBridge.getState();
+        if (!alive) return;
+        setSettings((prev) => mapRawSettingsToStudio(snap.settings, prev));
+        if (snap.settings.lang === 'fr' || snap.settings.lang === 'en') {
+          setLang(snap.settings.lang);
+        }
+        setRunning(Boolean(snap.running));
+        setAskCloseModal(Boolean(snap.ask_close));
+        desktopHydratedRef.current = true;
+      } catch {
+        desktopHydratedRef.current = true;
+      }
+    };
+
+    void hydrate();
+
+    const pollId = window.setInterval(async () => {
+      try {
+        const snap = await tauriBridge.getState();
+        if (!alive) return;
+        setRunning(Boolean(snap.running));
+        setAskCloseModal(Boolean(snap.ask_close));
+        if (snap.state.v === 'error' && snap.state.msg && snap.state.msg !== lastDesktopErrorRef.current) {
+          lastDesktopErrorRef.current = snap.state.msg;
+          showToast(snap.state.msg);
+        } else if (snap.state.v !== 'error') {
+          lastDesktopErrorRef.current = '';
+        }
+      } catch {
+        // Ignore transient poll errors
+      }
+    }, 800);
+
+    return () => {
+      alive = false;
+      window.clearInterval(pollId);
+    };
+  }, [desktopMode, showToast]);
+
+  // Sync Studio settings back to Rust config.json (debounced)
+  useEffect(() => {
+    if (!desktopMode || !desktopHydratedRef.current) return;
+    const id = window.setTimeout(() => {
+      void tauriBridge
+        .saveSettings(mapStudioSettingsToRaw(settings, lang))
+        .catch(() => {});
+    }, 180);
+    return () => window.clearTimeout(id);
+  }, [desktopMode, settings, lang]);
+
+  const toTauriMode = useCallback(
+    (m: SyncMode): string => {
+      if (m === 'ambient') {
+        const [r, g, b] = settings.ambientColor;
+        const hex = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
+        return `#${hex(r)}${hex(g)}${hex(b)}`;
+      }
+      return m;
+    },
+    [settings.ambientColor]
+  );
+
+  const handleToggleRunning = useCallback(() => {
+    if (desktopMode) {
+      if (running) {
+        setRunning(false);
+        void tauriBridge.stop().catch(() => {});
+      } else {
+        setRunning(true);
+        void tauriBridge.start(toTauriMode(mode)).catch(() => {});
+      }
+      return;
+    }
+    setRunning((r) => !r);
+  }, [desktopMode, running, mode, toTauriMode]);
+
+  const handleChangeMode = useCallback(
+    (nextMode: SyncMode) => {
+      setMode(nextMode);
+      if (desktopMode && running) {
+        void tauriBridge.start(toTauriMode(nextMode)).catch(() => {});
+      }
+    },
+    [desktopMode, running, toTauriMode]
+  );
+
+  const handleEnsureRunning = useCallback(() => {
+    if (desktopMode && !running) {
+      setRunning(true);
+      void tauriBridge.start(toTauriMode(mode)).catch(() => {});
+      return;
+    }
+    setRunning(true);
+  }, [desktopMode, running, mode, toTauriMode]);
+
+  const handleStopSync = useCallback(() => {
+    setRunning(false);
+    if (desktopMode) {
+      void tauriBridge.stop().catch(() => {});
+    }
+  }, [desktopMode]);
+
+  const handleWindowAction = useCallback(
+    (action: 'hide' | 'quit' | 'cancel') => {
+      setAskCloseModal(false);
+      if (desktopMode) {
+        void tauriBridge.windowAction(action, rememberClose).catch(() => {});
+      }
+    },
+    [desktopMode, rememberClose]
+  );
 
   useEffect(() => {
     const anyPairing = bridges.some((b) => b.pairingUntil && b.pairingUntil > Date.now());
@@ -369,9 +500,9 @@ export default function App() {
           <SyncStudio
             lang={lang}
             running={running}
-            onToggleRunning={() => setRunning((r) => !r)}
+            onToggleRunning={handleToggleRunning}
             mode={mode}
-            onChangeMode={setMode}
+            onChangeMode={handleChangeMode}
             source={source}
             onChangeSource={setSource}
             settings={settings}
@@ -426,10 +557,10 @@ export default function App() {
             effectiveLayout={engine.effectiveLayout}
             ringColors={engine.ringColors}
             mode={mode}
-            onChangeMode={setMode}
+            onChangeMode={handleChangeMode}
             running={running}
-            onEnsureRunning={() => setRunning(true)}
-            onStopSync={() => setRunning(false)}
+            onEnsureRunning={handleEnsureRunning}
+            onStopSync={handleStopSync}
           />
         )}
 
@@ -450,6 +581,63 @@ export default function App() {
           />
         )}
       </main>
+
+      {askCloseModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-md p-4"
+        >
+          <div className="m3-glass-elevated rounded-[32px] p-6 max-w-md w-full space-y-5 shadow-2xl">
+            <div className="space-y-1.5">
+              <h2 className="font-display text-[20px] font-semibold text-slate-900 dark:text-white">
+                {lang === 'fr' ? 'Fermer LumiFlow Studio ?' : 'Close LumiFlow Studio?'}
+              </h2>
+              <p className="text-[13.5px] leading-relaxed text-slate-600 dark:text-slate-300">
+                {lang === 'fr'
+                  ? 'Voulez-vous laisser la synchronisation tourner dans la barre des tâches ou quitter complètement ?'
+                  : 'Keep ambient sync running in the system tray or quit completely?'}
+              </p>
+            </div>
+
+            <label className="flex items-center gap-2.5 text-[13px] text-slate-600 dark:text-slate-300 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={rememberClose}
+                onChange={(e) => setRememberClose(e.target.checked)}
+                className="w-4 h-4 rounded accent-[#356BF5]"
+              />
+              <span>
+                {lang === 'fr' ? 'Mémoriser mon choix' : 'Remember my choice'}
+              </span>
+            </label>
+
+            <div className="flex flex-wrap justify-end gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => handleWindowAction('cancel')}
+                className="px-4 py-2 rounded-full text-[13px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-900/6 dark:hover:bg-white/8 cursor-pointer"
+              >
+                {lang === 'fr' ? 'Annuler' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleWindowAction('quit')}
+                className="px-4 py-2 rounded-full text-[13px] font-medium bg-rose-500/15 text-rose-600 dark:text-rose-300 hover:bg-rose-500/24 cursor-pointer"
+              >
+                {lang === 'fr' ? 'Quitter' : 'Quit'}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleWindowAction('hide')}
+                className="px-4 py-2 rounded-full text-[13px] font-medium bg-[#356BF5] text-white hover:bg-[#2A5DE0] cursor-pointer"
+              >
+                {lang === 'fr' ? 'Réduire dans le tray' : 'Minimize to tray'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {toastMsg && (
         <div

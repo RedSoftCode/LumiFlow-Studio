@@ -1,0 +1,12 @@
+# Changelog (LumiFlow Studio)
+
+The desktop application and the board firmware maintain independent version numbers.
+Firmware history: [`firmware/CHANGELOG.md`](firmware/CHANGELOG.md).
+
+## 2.0.0
+
+- **LumiFlow Studio V2**: redesigned Material 3 Expressive desktop interface with translucent frosted-glass surfaces, adaptive ambient backdrop, and Light / Dark themes.
+- **LumiSpace 2D Spatial Studio**: interactive room editor for multi-bridge ESP-NOW, WLED (DDP), Govee LAN, E1.31, Art-Net, and USB ESP32 lights with automatic `[from, to]` ring-arc mapping, per-lamp tuning, IDENTIFY blink, and Home Assistant MQTT export.
+- **Native Desktop Integration**: direct Tauri v2 IPC bridge for real-time screen capture, hardware USB ESP32-S2 ROM bootloader flashing, Wi-Fi / MQTT board provisioning, system tray control, and in-app AppImage / Windows self-updates.
+- **Performance**: hardware-accelerated Canvas LED ring & halo renderer with idle pause and delta-skipped redraws.
+- **New V2 Emblem**: chromatic ring vector icon bundled for Linux AppImage, desktop menu entries, and Windows installers.

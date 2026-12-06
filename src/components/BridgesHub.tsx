@@ -22,6 +22,16 @@ import { DRIVERS } from '../data/defaults';
 import { rgbCss } from '../engine/colorMath';
 import { TRANSLATIONS } from '../i18n/translations';
 import { FirmwareFlasherPanel } from './FirmwareFlasherPanel';
+import { isTauriDesktop, tauriBridge } from '../bridge/tauri';
+
+const COLOR_ORDER_INDEX: Record<LumiFlowSettings['colorOrder'], number> = {
+  GRB: 0,
+  RGB: 1,
+  BRG: 2,
+  RBG: 3,
+  GBR: 4,
+  BGR: 5,
+};
 
 interface BridgesHubProps {
   lang: Lang;
@@ -73,6 +83,53 @@ export const BridgesHub: React.FC<BridgesHubProps> = ({
   const [newBridgeProto, setNewBridgeProto] = useState<DriverId>('bridge');
   const [newBridgeIp, setNewBridgeIp] = useState('192.168.1.90');
   const [netSavedToast, setNetSavedToast] = useState(false);
+  const [netPushBusy, setNetPushBusy] = useState(false);
+  const [netPushError, setNetPushError] = useState<string | null>(null);
+
+  const handlePushUsbSettings = async () => {
+    setNetPushError(null);
+    if (!isTauriDesktop()) {
+      setNetSavedToast(true);
+      setTimeout(() => setNetSavedToast(false), 1800);
+      return;
+    }
+    setNetPushBusy(true);
+    try {
+      const scan = await tauriBridge.lampScan();
+      if (scan.busy) {
+        throw new Error(
+          lang === 'fr'
+            ? 'Arrêtez d’abord la synchro USB.'
+            : 'Stop USB sync first.'
+        );
+      }
+      const lamp = (scan.boards || []).find((b) => b.kind === 'lamp');
+      if (!lamp) {
+        throw new Error(
+          lang === 'fr'
+            ? 'Aucune carte LumiFlow USB détectée.'
+            : 'No LumiFlow USB board detected.'
+        );
+      }
+      await tauriBridge.lampSet(lamp.port, 'max_ma', settings.maxMa);
+      await tauriBridge.lampSet(lamp.port, 'order', COLOR_ORDER_INDEX[settings.colorOrder] ?? 0);
+      if (settings.wifiSsid.trim() || settings.mqttHost.trim()) {
+        await tauriBridge.lampNetwork({
+          port: lamp.port,
+          wifiSsid: settings.wifiSsid,
+          mqttHost: settings.mqttHost,
+          mqttPort: settings.mqttPort,
+          mqttUser: settings.mqttUser,
+        });
+      }
+      setNetSavedToast(true);
+      setTimeout(() => setNetSavedToast(false), 2200);
+    } catch (err) {
+      setNetPushError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setNetPushBusy(false);
+    }
+  };
 
   const now = Date.now();
   const fullWhiteMa = settings.leds * 60;
@@ -744,26 +801,30 @@ export const BridgesHub: React.FC<BridgesHubProps> = ({
               </label>
             </div>
 
-            <div className="flex items-center justify-between pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
               <span className="inline-flex items-center gap-1.5 text-[12.5px] text-slate-500 dark:text-slate-400">
                 <Wifi className="w-3.5 h-3.5 text-emerald-500" />
-                {lang === 'fr'
-                  ? 'Découverte auto Home Assistant active'
-                  : 'Home Assistant MQTT discovery ready'}
+                {netPushError ? (
+                  <span className="text-rose-500">{netPushError}</span>
+                ) : lang === 'fr' ? (
+                  'Découverte auto Home Assistant active'
+                ) : (
+                  'Home Assistant MQTT discovery ready'
+                )}
               </span>
               <button
                 type="button"
-                onClick={() => {
-                  setNetSavedToast(true);
-                  setTimeout(() => setNetSavedToast(false), 1800);
-                }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-[13px] font-medium bg-slate-900/8 dark:bg-white/10 text-slate-900 dark:text-white hover:bg-slate-900/14 dark:hover:bg-white/16 transition-colors cursor-pointer whitespace-nowrap"
+                disabled={netPushBusy}
+                onClick={() => void handlePushUsbSettings()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-[13px] font-medium bg-slate-900/8 dark:bg-white/10 text-slate-900 dark:text-white hover:bg-slate-900/14 dark:hover:bg-white/16 disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap"
               >
                 {netSavedToast ? (
                   <>
                     <Check className="w-3.5 h-3.5 text-emerald-500" />
                     <span>{lang === 'fr' ? 'Appliqué' : 'Saved'}</span>
                   </>
+                ) : netPushBusy ? (
+                  <span>{lang === 'fr' ? 'Envoi…' : 'Sending…'}</span>
                 ) : (
                   <span>{lang === 'fr' ? 'Envoyer à la carte' : 'Push to board'}</span>
                 )}
