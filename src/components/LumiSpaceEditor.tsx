@@ -5,26 +5,22 @@ import {
   Copy,
   Lightbulb,
   Plus,
-  Radio,
   Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
 import {
-  LumiLamp,
   BridgeDevice,
+  DriverId,
   EntertainmentArea,
   LampFormFactor,
   Lang,
+  LumiLamp,
   Rgb,
 } from '../types/lumiflow';
+import { DRIVERS } from '../data/defaults';
 import { computeAutoRingArc, computeDistanceHint } from '../engine/zones';
-import {
-  buildBridgeEntertainmentPayload,
-  hexToRgb,
-  rgbCss,
-  rgbToHex,
-} from '../engine/colorMath';
+import { buildBridgeEntertainmentPayload, rgbCss } from '../engine/colorMath';
 import { TRANSLATIONS } from '../i18n/translations';
 import { M3Slider } from './M3Slider';
 
@@ -35,6 +31,7 @@ interface LumiSpaceEditorProps {
   activeAreaId: string;
   onSelectArea: (id: string) => void;
   onCreateArea: (name: string) => void;
+  onDeleteArea: (id: string) => void;
   lamps: LumiLamp[];
   bridges: BridgeDevice[];
   lampColors: Record<string, Rgb[]>;
@@ -46,12 +43,14 @@ interface LumiSpaceEditorProps {
 }
 
 const FORM_FACTOR_LABELS: Record<LampFormFactor, { fr: string; en: string }> = {
-  'gradient-bar': { fr: 'Barre Gradient', en: 'Gradient Bar' },
+  'gradient-bar': { fr: 'Barre LED', en: 'LED Bar' },
   strip: { fr: 'Ruban LED', en: 'LED Strip' },
-  bulb: { fr: 'Ampoule Radio', en: 'Radio Bulb' },
+  bulb: { fr: 'Ampoule', en: 'Bulb' },
   'floor-lamp': { fr: 'Lampadaire', en: 'Floor Lamp' },
   ceiling: { fr: 'Plafonnier', en: 'Ceiling Light' },
 };
+
+const QUICK_PROTOCOLS: DriverId[] = ['bridge', 'wled', 'govee', 'serial'];
 
 export const LumiSpaceEditor: React.FC<LumiSpaceEditorProps> = ({
   lang,
@@ -60,6 +59,7 @@ export const LumiSpaceEditor: React.FC<LumiSpaceEditorProps> = ({
   activeAreaId,
   onSelectArea,
   onCreateArea,
+  onDeleteArea,
   lamps,
   bridges,
   lampColors,
@@ -78,9 +78,7 @@ export const LumiSpaceEditor: React.FC<LumiSpaceEditorProps> = ({
     [lamps, activeArea]
   );
 
-  const [selectedUid, setSelectedUid] = useState<string>(
-    areaLamps[0]?.uid || lamps[0]?.uid || ''
-  );
+  const [selectedUid, setSelectedUid] = useState<string>(areaLamps[0]?.uid || '');
   const [draggingUid, setDraggingUid] = useState<string | null>(null);
   const [showJsonModal, setShowJsonModal] = useState(false);
   const [copiedJson, setCopiedJson] = useState(false);
@@ -88,7 +86,9 @@ export const LumiSpaceEditor: React.FC<LumiSpaceEditorProps> = ({
   const [showNewArea, setShowNewArea] = useState(false);
 
   const [newLampName, setNewLampName] = useState('');
-  const [newLampBridge, setNewLampBridge] = useState(bridges[0]?.id || 'br-espnow-01');
+  const [newLampSource, setNewLampSource] = useState<string>(
+    bridges[0]?.id ? `bridge:${bridges[0].id}` : 'proto:bridge'
+  );
   const [newLampForm, setNewLampForm] = useState<LampFormFactor>('bulb');
   const [newLampSegments, setNewLampSegments] = useState(1);
   const [newAreaName, setNewAreaName] = useState('');
@@ -121,7 +121,20 @@ export const LumiSpaceEditor: React.FC<LumiSpaceEditorProps> = ({
 
   const handleAddLampSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const bridge = bridges.find((b) => b.id === newLampBridge) || bridges[0];
+    let bridgeId = '';
+    let protocol: DriverId = 'bridge';
+
+    if (newLampSource.startsWith('bridge:')) {
+      const bId = newLampSource.slice('bridge:'.length);
+      const found = bridges.find((b) => b.id === bId);
+      if (found) {
+        bridgeId = found.id;
+        protocol = found.protocol;
+      }
+    } else if (newLampSource.startsWith('proto:')) {
+      protocol = newLampSource.slice('proto:'.length) as DriverId;
+    }
+
     const nextId = Math.max(0, ...lamps.map((l) => l.id)) + 1;
     const x = 25 + ((nextId * 17) % 50);
     const y = 66 + ((nextId * 7) % 16);
@@ -133,14 +146,14 @@ export const LumiSpaceEditor: React.FC<LumiSpaceEditorProps> = ({
       name:
         newLampName.trim() ||
         `${FORM_FACTOR_LABELS[newLampForm][lang]} ${nextId}`,
-      bridgeId: bridge.id,
-      protocol: bridge.protocol,
+      bridgeId,
+      protocol,
       formFactor: newLampForm,
-      mac: `A4:CF:12:8B:${(10 + nextId).toString(16).toUpperCase()}:9F`,
+      mac: '',
       leds: segs === 1 ? 12 : segs * 15,
       segments: segs,
       online: true,
-      rssi: -58,
+      rssi: 0,
       x,
       y,
       autoMap: true,
@@ -187,7 +200,7 @@ export const LumiSpaceEditor: React.FC<LumiSpaceEditorProps> = ({
           <h1 className="font-display text-[28px] sm:text-[32px] font-semibold tracking-tight text-slate-900 dark:text-white leading-tight">
             {t('lumispace_title')}
           </h1>
-          <p className="mt-1 text-[13.5px] text-slate-500 dark:text-slate-400 max-w-2xl">
+          <p className="mt-1 text-[14px] text-slate-500 dark:text-slate-400 max-w-2xl">
             {t('lumispace_sub')}
           </p>
         </div>
@@ -201,38 +214,52 @@ export const LumiSpaceEditor: React.FC<LumiSpaceEditorProps> = ({
             <Plus className="w-4 h-4" />
             <span>{t('add_lamp')}</span>
           </button>
-          <button
-            type="button"
-            onClick={() => setShowJsonModal(true)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-[13.5px] font-medium m3-glass text-slate-800 dark:text-slate-100 hover:bg-white/90 dark:hover:bg-white/12 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <Code2 className="w-4 h-4 text-[#356BF5] dark:text-[#7AA9FF]" />
-            <span>{t('export_mqtt')}</span>
-          </button>
+          {lamps.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowJsonModal(true)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-[13.5px] font-medium m3-glass text-slate-800 dark:text-slate-100 hover:bg-white/90 dark:hover:bg-white/12 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Code2 className="w-4 h-4 text-[#356BF5] dark:text-[#7AA9FF]" />
+              <span>{t('export_mqtt')}</span>
+            </button>
+          )}
         </div>
       </header>
 
+      {/* Spaces switcher */}
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex items-center gap-1 p-1 rounded-full m3-glass-subtle">
           {areas.map((area) => {
             const active = area.id === activeAreaId;
             return (
-              <button
-                key={area.id}
-                type="button"
-                onClick={() => {
-                  onSelectArea(area.id);
-                  const first = lamps.find((l) => area.lampIds.includes(l.uid));
-                  if (first) setSelectedUid(first.uid);
-                }}
-                className={`px-4 py-2 rounded-full text-[13px] font-medium transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0 ${
-                  active
-                    ? 'bg-white dark:bg-[#2A314A] text-slate-900 dark:text-white shadow-sm'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                {area.name}
-              </button>
+              <div key={area.id} className="inline-flex items-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSelectArea(area.id);
+                    const first = lamps.find((l) => area.lampIds.includes(l.uid));
+                    setSelectedUid(first?.uid || '');
+                  }}
+                  className={`px-4 py-2 rounded-full text-[13px] font-medium transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'bg-white dark:bg-[#2A314A] text-slate-900 dark:text-white shadow-sm'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {area.name}
+                </button>
+                {active && areas.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => onDeleteArea(area.id)}
+                    title={lang === 'fr' ? 'Supprimer cet espace' : 'Delete space'}
+                    className="ml-0.5 mr-1 p-1 rounded-full text-slate-400 hover:text-rose-500 transition-colors cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             );
           })}
         </div>
@@ -273,6 +300,7 @@ export const LumiSpaceEditor: React.FC<LumiSpaceEditorProps> = ({
         )}
       </div>
 
+      {/* Add Light Form */}
       {showAddLamp && (
         <form
           onSubmit={handleAddLampSubmit}
@@ -286,38 +314,55 @@ export const LumiSpaceEditor: React.FC<LumiSpaceEditorProps> = ({
               type="text"
               value={newLampName}
               onChange={(e) => setNewLampName(e.target.value)}
-              placeholder={lang === 'fr' ? 'Ex. Spot Bibliothèque' : 'e.g. Bookshelf Spot'}
+              placeholder={lang === 'fr' ? 'Ex. Lampe bureau' : 'e.g. Desk lamp'}
+              autoFocus
               className="w-full px-3.5 py-2.5 rounded-[14px] bg-slate-900/5 dark:bg-white/6 text-[13.5px] text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#4C8DFF]"
             />
           </label>
 
           <label className="space-y-1.5">
             <span className="text-[12.5px] font-medium text-slate-600 dark:text-slate-300">
-              {lang === 'fr' ? 'Pont / Protocole' : 'Bridge / Protocol'}
+              {lang === 'fr' ? 'Connexion' : 'Connection'}
             </span>
             <select
-              value={newLampBridge}
-              onChange={(e) => setNewLampBridge(e.target.value)}
+              value={newLampSource}
+              onChange={(e) => setNewLampSource(e.target.value)}
               className="w-full px-3.5 py-2.5 rounded-[14px] bg-slate-900/5 dark:bg-[#1E2334] text-[13.5px] text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#4C8DFF]"
             >
-              {bridges.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
+              {bridges.length > 0 && (
+                <optgroup label={lang === 'fr' ? 'Appareils enregistrés' : 'Saved devices'}>
+                  {bridges.map((b) => (
+                    <option key={b.id} value={`bridge:${b.id}`}>
+                      {b.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              <optgroup label={lang === 'fr' ? 'Type de connexion' : 'Connection type'}>
+                {QUICK_PROTOCOLS.map((pid) => {
+                  const meta = DRIVERS.find((d) => d.id === pid);
+                  return (
+                    <option key={pid} value={`proto:${pid}`}>
+                      {meta?.label || pid}
+                    </option>
+                  );
+                })}
+              </optgroup>
             </select>
           </label>
 
           <label className="space-y-1.5">
             <span className="text-[12.5px] font-medium text-slate-600 dark:text-slate-300">
-              {lang === 'fr' ? 'Type de luminaire' : 'Fixture type'}
+              {lang === 'fr' ? 'Forme' : 'Type'}
             </span>
             <select
               value={newLampForm}
               onChange={(e) => {
                 const ff = e.target.value as LampFormFactor;
                 setNewLampForm(ff);
-                setNewLampSegments(ff === 'bulb' || ff === 'ceiling' ? 1 : ff === 'floor-lamp' ? 2 : 3);
+                setNewLampSegments(
+                  ff === 'bulb' || ff === 'ceiling' ? 1 : ff === 'floor-lamp' ? 2 : 3
+                );
               }}
               className="w-full px-3.5 py-2.5 rounded-[14px] bg-slate-900/5 dark:bg-[#1E2334] text-[13.5px] text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#4C8DFF]"
             >
@@ -361,13 +406,14 @@ export const LumiSpaceEditor: React.FC<LumiSpaceEditorProps> = ({
         </form>
       )}
 
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-6 items-stretch">
+      {/* Room Canvas + Inspector */}
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_340px] gap-6 items-stretch">
         <section
           ref={stageRef}
           onPointerMove={handlePointerMove}
           onPointerUp={() => setDraggingUid(null)}
           onPointerLeave={() => setDraggingUid(null)}
-          className="m3-glass rounded-[32px] relative overflow-hidden min-h-[480px] lg:min-h-[560px] select-none touch-none"
+          className="m3-glass rounded-[28px] relative overflow-hidden min-h-[440px] lg:min-h-[520px] select-none touch-none"
         >
           <svg
             viewBox="0 0 100 100"
@@ -376,24 +422,24 @@ export const LumiSpaceEditor: React.FC<LumiSpaceEditorProps> = ({
           >
             <ellipse
               cx="50"
-              cy="36"
-              rx="24"
-              ry="22"
+              cy="38"
+              rx="25"
+              ry="23"
               fill="none"
               stroke="currentColor"
-              strokeOpacity="0.07"
+              strokeOpacity="0.06"
               strokeWidth="0.25"
               strokeDasharray="1 1.4"
               className="text-slate-900 dark:text-white"
             />
             <ellipse
               cx="50"
-              cy="36"
+              cy="38"
               rx="42"
               ry="40"
               fill="none"
               stroke="currentColor"
-              strokeOpacity="0.06"
+              strokeOpacity="0.05"
               strokeWidth="0.25"
               strokeDasharray="1 1.8"
               className="text-slate-900 dark:text-white"
@@ -402,12 +448,12 @@ export const LumiSpaceEditor: React.FC<LumiSpaceEditorProps> = ({
             {selectedLamp && (
               <line
                 x1="50"
-                y1="36"
+                y1="38"
                 x2={selectedLamp.x}
                 y2={selectedLamp.y}
                 stroke={rgbCss(
                   (lampColors[selectedLamp.uid]?.[0] || [90, 145, 255]) as Rgb,
-                  0.65
+                  0.6
                 )}
                 strokeWidth="0.45"
                 strokeDasharray="1.2 1"
@@ -415,38 +461,34 @@ export const LumiSpaceEditor: React.FC<LumiSpaceEditorProps> = ({
             )}
           </svg>
 
-          <div className="absolute top-4 left-5 text-[12px] text-slate-500 dark:text-slate-400 pointer-events-none">
-            {lang === 'fr'
-              ? 'Glissez les luminaires pour ajuster leur zone de l’écran'
-              : 'Drag lights to adjust their screen sampling zone'}
-          </div>
-          <div className="absolute bottom-4 left-1/2 -translate-x-1/2 text-[11.5px] text-slate-400 dark:text-slate-500 pointer-events-none">
-            {lang === 'fr' ? 'Position spectateur' : 'Viewer position'}
-          </div>
+          {areaLamps.length > 0 && (
+            <div className="absolute top-4 left-5 text-[12px] text-slate-500 dark:text-slate-400 pointer-events-none">
+              {lang === 'fr'
+                ? 'Déplacez une lumière pour ajuster la zone d’écran qu’elle suit'
+                : 'Drag a light to change which side of the screen it follows'}
+            </div>
+          )}
 
           <div
             className="absolute -translate-x-1/2 -translate-y-1/2 pointer-events-none z-10"
-            style={{ left: '50%', top: '36%', width: '28%', minWidth: '170px' }}
+            style={{ left: '50%', top: '38%', width: '28%', minWidth: '165px' }}
           >
             <div
-              className="w-full aspect-[16/9] rounded-[16px] bg-[#0C101B] border border-white/20 flex flex-col items-center justify-center relative"
+              className="w-full aspect-[16/9] rounded-[16px] bg-[#0C101B] border border-white/18 flex flex-col items-center justify-center relative"
               style={{
                 boxShadow: running
-                  ? `-12px 0 32px ${rgbCss(leftColor, 0.45)}, 12px 0 32px ${rgbCss(
+                  ? `-12px 0 32px ${rgbCss(leftColor, 0.42)}, 12px 0 32px ${rgbCss(
                       rightColor,
-                      0.45
-                    )}, 0 -10px 30px ${rgbCss(topColor, 0.42)}, 0 10px 30px ${rgbCss(
+                      0.42
+                    )}, 0 -10px 30px ${rgbCss(topColor, 0.38)}, 0 10px 30px ${rgbCss(
                       bottomColor,
-                      0.35
+                      0.32
                     )}`
-                  : '0 12px 30px rgba(0,0,0,0.35)',
+                  : '0 12px 28px rgba(0,0,0,0.3)',
               }}
             >
               <span className="font-display text-[13px] font-medium text-white/85">
-                {lang === 'fr' ? 'Écran principal' : 'Primary Screen'}
-              </span>
-              <span className="text-[11px] font-mono text-white/45 mt-0.5">
-                16:9 · {lang === 'fr' ? 'Anneau' : 'Ring'} 0→1
+                {lang === 'fr' ? 'Votre écran' : 'Your screen'}
               </span>
             </div>
           </div>
@@ -482,10 +524,10 @@ export const LumiSpaceEditor: React.FC<LumiSpaceEditorProps> = ({
                 className="absolute -translate-x-1/2 -translate-y-1/2 z-20 cursor-grab active:cursor-grabbing group focus:outline-none"
               >
                 <div
-                  className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-28 h-28 rounded-full blur-[28px] pointer-events-none transition-opacity duration-300"
+                  className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-24 h-24 rounded-full blur-[26px] pointer-events-none transition-opacity duration-300"
                   style={{
                     background: rgbCss(primary),
-                    opacity: isLit ? 0.52 * lamp.intensity : 0.05,
+                    opacity: isLit ? 0.48 * lamp.intensity : 0.05,
                   }}
                 />
 
@@ -524,7 +566,6 @@ export const LumiSpaceEditor: React.FC<LumiSpaceEditorProps> = ({
 
                   <div className="px-2.5 py-0.5 rounded-full bg-slate-950/75 text-white text-[11.5px] font-medium whitespace-nowrap backdrop-blur-md">
                     {lamp.name}
-                    {lamp.haOverride ? ' · HA' : ''}
                   </div>
                 </div>
               </div>
@@ -532,7 +573,7 @@ export const LumiSpaceEditor: React.FC<LumiSpaceEditorProps> = ({
           })}
         </section>
 
-        <aside className="m3-glass rounded-[32px] p-6 flex flex-col gap-5">
+        <aside className="m3-glass rounded-[28px] p-6 flex flex-col gap-5">
           {selectedLamp ? (
             <>
               <div className="flex items-start justify-between gap-3">
@@ -545,10 +586,10 @@ export const LumiSpaceEditor: React.FC<LumiSpaceEditorProps> = ({
                     }
                     className="w-full font-display text-[19px] font-semibold bg-transparent text-slate-900 dark:text-white outline-none focus:underline"
                   />
-                  <div className="mt-1 text-[12.5px] text-slate-500 dark:text-slate-400 tabular-nums">
+                  <div className="mt-1 text-[12.5px] text-slate-500 dark:text-slate-400">
                     {FORM_FACTOR_LABELS[selectedLamp.formFactor][lang]} ·{' '}
-                    {selectedLamp.protocol.toUpperCase()} · {selectedLamp.leds} LED ·{' '}
-                    {selectedLamp.rssi} dBm
+                    {DRIVERS.find((d) => d.id === selectedLamp.protocol)?.label ||
+                      selectedLamp.protocol}
                   </div>
                 </div>
 
@@ -574,18 +615,10 @@ export const LumiSpaceEditor: React.FC<LumiSpaceEditorProps> = ({
               </div>
 
               <div className="space-y-2">
-                <div className="flex items-center justify-between text-[12px] text-slate-500 dark:text-slate-400">
-                  <span>
-                    {computeDistanceHint(selectedLamp.x, selectedLamp.y)[
-                      lang === 'fr' ? 'zoneLabelFr' : 'zoneLabelEn'
-                    ]}
-                  </span>
-                  <span className="font-mono tabular-nums">
-                    {selectedLamp.ringSegments[0]?.[0].toFixed(2)} →{' '}
-                    {selectedLamp.ringSegments[
-                      selectedLamp.ringSegments.length - 1
-                    ]?.[1].toFixed(2)}
-                  </span>
+                <div className="text-[12.5px] text-slate-500 dark:text-slate-400">
+                  {computeDistanceHint(selectedLamp.x, selectedLamp.y)[
+                    lang === 'fr' ? 'zoneLabelFr' : 'zoneLabelEn'
+                  ]}
                 </div>
                 <div className="flex gap-1 h-3 rounded-full overflow-hidden">
                   {(lampColors[selectedLamp.uid] || [[60, 100, 200]]).map((c, idx) => (
@@ -636,53 +669,6 @@ export const LumiSpaceEditor: React.FC<LumiSpaceEditorProps> = ({
                 />
               </div>
 
-              <div className="pt-3 border-t border-slate-900/8 dark:border-white/8 space-y-2.5">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-[13.5px] font-medium text-slate-800 dark:text-slate-100">
-                    {t('ha_override')}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    {selectedLamp.haOverride && (
-                      <input
-                        type="color"
-                        aria-label="Couleur Home Assistant"
-                        value={rgbToHex(selectedLamp.haColor)}
-                        onChange={(e) =>
-                          onUpdateLamp(selectedLamp.uid, {
-                            haColor: hexToRgb(e.target.value),
-                          })
-                        }
-                        className="w-6 h-6 rounded-full cursor-pointer border-0 bg-transparent"
-                      />
-                    )}
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={selectedLamp.haOverride}
-                      onClick={() =>
-                        onUpdateLamp(selectedLamp.uid, {
-                          haOverride: !selectedLamp.haOverride,
-                        })
-                      }
-                      className={`w-11 h-6 rounded-full p-0.5 transition-colors cursor-pointer ${
-                        selectedLamp.haOverride
-                          ? 'bg-amber-500'
-                          : 'bg-slate-400/35 dark:bg-white/15'
-                      }`}
-                    >
-                      <span
-                        className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
-                          selectedLamp.haOverride ? 'translate-x-5' : 'translate-x-0'
-                        }`}
-                      />
-                    </button>
-                  </div>
-                </div>
-                <p className="text-[12px] leading-relaxed text-slate-500 dark:text-slate-400">
-                  {t('ha_override_hint')}
-                </p>
-              </div>
-
               <div className="mt-auto pt-3 border-t border-slate-900/8 dark:border-white/8 flex items-center gap-2">
                 <button
                   type="button"
@@ -707,13 +693,28 @@ export const LumiSpaceEditor: React.FC<LumiSpaceEditorProps> = ({
               </div>
             </>
           ) : (
-            <div className="flex-1 flex flex-col items-center justify-center text-center py-12 gap-3">
-              <Radio className="w-8 h-8 text-slate-400" />
-              <p className="text-[13.5px] text-slate-500 dark:text-slate-400">
-                {lang === 'fr'
-                  ? 'Aucune lumière dans cet espace. Ajoutez une lampe pour commencer.'
-                  : 'No lights in this space yet. Add a fixture to begin.'}
-              </p>
+            <div className="flex-1 flex flex-col items-center justify-center text-center py-10 px-4 gap-4">
+              <div className="w-12 h-12 rounded-2xl bg-[#356BF5]/12 dark:bg-[#669CFF]/15 flex items-center justify-center">
+                <Lightbulb className="w-6 h-6 text-[#356BF5] dark:text-[#7AA9FF]" />
+              </div>
+              <div className="space-y-1.5">
+                <h2 className="font-display text-[16px] font-semibold text-slate-900 dark:text-white">
+                  {lang === 'fr' ? 'Aucune lumière placée' : 'No lights placed yet'}
+                </h2>
+                <p className="text-[13px] leading-relaxed text-slate-500 dark:text-slate-400">
+                  {lang === 'fr'
+                    ? 'Si vous utilisez uniquement un ruban derrière l’écran, vous n’avez rien à ajouter ici. Ajoutez une lumière si vous avez des lampes d’appoint autour de l’écran.'
+                    : 'If you only use a strip behind your monitor, nothing is needed here. Add a light if you also sync extra room lamps.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAddLamp(true)}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-[13px] font-medium bg-[#356BF5] text-white hover:bg-[#2A5DE0] transition-colors cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{t('add_lamp')}</span>
+              </button>
             </div>
           )}
         </aside>
@@ -731,12 +732,10 @@ export const LumiSpaceEditor: React.FC<LumiSpaceEditorProps> = ({
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h2 className="font-display text-[20px] font-semibold text-slate-900 dark:text-white">
-                  {lang === 'fr'
-                    ? 'Charge MQTT du Pont LumiFlow'
-                    : 'LumiFlow Bridge MQTT Payload'}
+                  {lang === 'fr' ? 'Configuration JSON' : 'JSON Configuration'}
                 </h2>
                 <p className="text-[12.5px] font-mono text-slate-500 dark:text-slate-400 mt-1">
-                  Topic: lumiflow/bridge/&lt;bridge_id&gt;/entertainment
+                  lumiflow/bridge/&lt;bridge_id&gt;/entertainment
                 </p>
               </div>
               <button

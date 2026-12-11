@@ -3,6 +3,12 @@
 The desktop application and the board firmware maintain independent version numbers.
 Firmware history: [`firmware/CHANGELOG.md`](firmware/CHANGELOG.md).
 
+## 2.0.6
+
+- **Renamed & redesigned "Matériel" (Hardware) page**: replaced technical multi-bridge jargon with a clear, beginner-friendly step-by-step layout (1. Lighting connection, 2. Strip layout around the screen, 3. USB LumiFlow board detection & update, plus collapsible Advanced options).
+- **Zero fictional/demo hardware**: removed all pre-populated fake bridges, fake rooms, fake lamps, fake Wi-Fi/MQTT credentials, and fake pairing/OTA simulations — with automatic migration stripping legacy demo entries from existing user storage.
+- **Lighter Synchro & Espaces views**: clean guided setup prompt when no lighting is configured yet, honest empty states with no fake lamp counters or simulated sliders, and automatic cleanup of stale Linux `/dev/*` paths on Windows startup.
+
 ## 2.0.5
 
 - **Live Debug Mode (Journal en direct)**: added a toggleable real-time diagnostic console in Settings (off by default) that streams live Rust backend logs for startup config, USB/COM port enumeration (raw VID/PID + open/hello results), Windows DXGI screen capture, sync engine state changes, and updates — with 1-click **Diagnostiquer USB**, **Copier tout**, and automatic disk logging to `%TEMP%\lumiflow-studio-debug.log`.

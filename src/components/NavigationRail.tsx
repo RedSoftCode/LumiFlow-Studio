@@ -1,5 +1,5 @@
 import React from 'react';
-import { Layers, Radio, SlidersHorizontal, Sparkles, Sun, Moon } from 'lucide-react';
+import { Cpu, Layers, SlidersHorizontal, Sparkles, Sun, Moon } from 'lucide-react';
 import { Lang, NavTab } from '../types/lumiflow';
 import { TRANSLATIONS } from '../i18n/translations';
 import { LumiFlowLogo } from './LumiFlowLogo';
@@ -11,7 +11,7 @@ interface NavigationRailProps {
   dark: boolean;
   onToggleTheme: () => void;
   running: boolean;
-  activeLampCount: number;
+  outputSummary: string;
 }
 
 export const NavigationRail: React.FC<NavigationRailProps> = ({
@@ -21,35 +21,33 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
   dark,
   onToggleTheme,
   running,
-  activeLampCount,
+  outputSummary,
 }) => {
   const t = (k: string) => TRANSLATIONS[lang][k] || k;
 
   const items: Array<{ id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
     { id: 'sync', label: t('nav_sync'), icon: Sparkles },
     { id: 'lumispace', label: t('nav_lumispace'), icon: Layers },
-    { id: 'bridges', label: t('nav_bridges'), icon: Radio },
+    { id: 'bridges', label: t('nav_bridges'), icon: Cpu },
     { id: 'settings', label: t('nav_settings'), icon: SlidersHorizontal },
   ];
 
   return (
     <>
-      {/* Desktop M3 Expressive Floating Glass Navigation Rail */}
-      <aside className="hidden lg:flex flex-col w-[240px] shrink-0 h-screen sticky top-0 p-4 z-20">
+      <aside className="hidden lg:flex flex-col w-[236px] shrink-0 h-screen sticky top-0 p-4 z-20">
         <div className="m3-glass rounded-[28px] h-full flex flex-col p-4">
           <div className="flex items-center gap-3 px-2 pt-2 pb-6">
-            <LumiFlowLogo size={42} active={running} />
+            <LumiFlowLogo size={40} active={running} />
             <div className="min-w-0">
               <div className="font-display font-semibold text-[18px] tracking-tight text-slate-900 dark:text-white leading-tight truncate">
                 LumiFlow
               </div>
               <div className="text-[12px] text-slate-500 dark:text-slate-400 truncate">
-                Studio v2.0
+                Studio
               </div>
             </div>
           </div>
 
-          {/* Primary Navigation Items */}
           <nav className="flex flex-col gap-1.5" aria-label="Navigation principale">
             {items.map((item) => {
               const Icon = item.icon;
@@ -76,18 +74,16 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
             })}
           </nav>
 
-          {/* Bottom Summary & Theme Switch */}
-          <div className="mt-auto pt-4 border-t border-slate-900/8 dark:border-white/8 space-y-3">
-            <div className="px-2.5 flex items-center justify-between text-[12.5px] text-slate-500 dark:text-slate-400">
-              <span className="tabular-nums">
-                {running ? (lang === 'fr' ? 'Actif' : 'Live') : (lang === 'fr' ? 'Veille' : 'Idle')} · {activeLampCount}{' '}
-                {lang === 'fr' ? 'lampes' : 'lights'}
+          <div className="mt-auto pt-4 border-t border-slate-900/8 dark:border-white/8">
+            <div className="px-2 flex items-center justify-between gap-2 text-[12.5px] text-slate-500 dark:text-slate-400">
+              <span className="truncate">
+                {running ? (lang === 'fr' ? 'Actif' : 'Live') : (lang === 'fr' ? 'Veille' : 'Idle')} · {outputSummary}
               </span>
               <button
                 type="button"
                 onClick={onToggleTheme}
                 aria-label={dark ? 'Passer en mode clair' : 'Passer en mode sombre'}
-                className="w-9 h-9 rounded-full flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-900/8 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 text-slate-600 dark:text-slate-300 hover:bg-slate-900/8 dark:hover:bg-white/10 transition-colors cursor-pointer"
               >
                 {dark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>
@@ -96,7 +92,6 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
         </div>
       </aside>
 
-      {/* Mobile / Tablet Compact Floating Bottom Navigation Bar */}
       <nav
         aria-label="Navigation mobile"
         className="lg:hidden fixed bottom-3 left-3 right-3 z-30 m3-glass-elevated rounded-[24px] px-2 py-1.5 flex items-center justify-around"

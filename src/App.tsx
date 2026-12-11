@@ -16,9 +16,9 @@ import {
   DEFAULT_BRIDGES,
   DEFAULT_LAMPS,
   DEFAULT_SETTINGS,
+  DRIVERS,
 } from './data/defaults';
 import { hexToRgb, PRESET_VALUES } from './engine/colorMath';
-import { computeAutoRingArc } from './engine/zones';
 import { useLumiFlowEngine } from './engine/useLumiFlowEngine';
 import {
   isTauriDesktop,
@@ -36,7 +36,30 @@ import { DebugConsole } from './components/DebugConsole';
 
 const STORAGE_KEY = 'lumiflow_studio_v2_state';
 
+const LEGACY_DEMO_BRIDGE_IDS = new Set([
+  'br-espnow-01',
+  'br-wled-02',
+  'br-govee-03',
+  'br-usb-04',
+]);
+
+const LEGACY_DEMO_LAMP_IDS = new Set([
+  'lamp-bar-left',
+  'lamp-bar-right',
+  'lamp-desk-strip',
+  'lamp-floor-left',
+  'lamp-bulb-right',
+  'lamp-ceiling',
+]);
+
+const LEGACY_DEMO_AREA_IDS = new Set([
+  'bureau',
+  'salon-cinema',
+  'gaming-pro',
+]);
+
 interface PersistedState {
+  schemaVersion?: number;
   lang: Lang;
   dark: boolean;
   glassBlur: number;
@@ -52,7 +75,67 @@ function loadState(): Partial<PersistedState> {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return {};
-    return JSON.parse(raw) as Partial<PersistedState>;
+    const parsed = JSON.parse(raw) as Partial<PersistedState>;
+
+    // Strip legacy fictional demo hardware from versions <= 2.0.5
+    const cleanedBridges = Array.isArray(parsed.bridges)
+      ? parsed.bridges.filter((b) => b && !LEGACY_DEMO_BRIDGE_IDS.has(b.id))
+      : [];
+
+    const cleanedLamps = Array.isArray(parsed.lamps)
+      ? parsed.lamps.filter((l) => l && !LEGACY_DEMO_LAMP_IDS.has(l.uid))
+      : [];
+
+    const validLampIds = new Set(cleanedLamps.map((l) => l.uid));
+
+    let cleanedAreas: EntertainmentArea[] = [];
+    if (Array.isArray(parsed.areas)) {
+      cleanedAreas = parsed.areas
+        .map((a) => ({
+          ...a,
+          lampIds: Array.isArray(a.lampIds)
+            ? a.lampIds.filter((id) => validLampIds.has(id))
+            : [],
+        }))
+        .filter((a) => !LEGACY_DEMO_AREA_IDS.has(a.id) || a.lampIds.length > 0);
+    }
+    if (cleanedAreas.length === 0) {
+      cleanedAreas = DEFAULT_AREAS;
+    }
+
+    const activeAreaId =
+      parsed.activeAreaId && cleanedAreas.some((a) => a.id === parsed.activeAreaId)
+        ? parsed.activeAreaId
+        : cleanedAreas[0].id;
+
+    let cleanedSettings = parsed.settings
+      ? { ...DEFAULT_SETTINGS, ...parsed.settings }
+      : { ...DEFAULT_SETTINGS };
+
+    if ((parsed.schemaVersion ?? 1) < 2) {
+      if (cleanedSettings.wifiSsid === 'Maison-IoT-24') cleanedSettings.wifiSsid = '';
+      if (cleanedSettings.mqttHost === '192.168.1.10') cleanedSettings.mqttHost = '';
+      if (cleanedSettings.mqttUser === 'lumiflow') cleanedSettings.mqttUser = '';
+      if (cleanedSettings.bridgeIp === '192.168.1.42') cleanedSettings.bridgeIp = '';
+      const isWin =
+        typeof navigator !== 'undefined' && /windows/i.test(navigator.userAgent);
+      if (
+        cleanedSettings.ip === '/dev/ttyACM0' &&
+        (isWin || cleanedSettings.driver !== 'serial')
+      ) {
+        cleanedSettings.ip = '';
+      }
+    }
+
+    return {
+      ...parsed,
+      schemaVersion: 2,
+      settings: cleanedSettings,
+      bridges: cleanedBridges,
+      lamps: cleanedLamps,
+      areas: cleanedAreas,
+      activeAreaId,
+    };
   } catch {
     return {};
   }
@@ -85,10 +168,10 @@ export default function App() {
     ...(initial.settings || {}),
   });
   const [bridges, setBridges] = useState<BridgeDevice[]>(
-    initial.bridges && initial.bridges.length > 0 ? initial.bridges : DEFAULT_BRIDGES
+    initial.bridges ?? DEFAULT_BRIDGES
   );
   const [lamps, setLamps] = useState<LumiLamp[]>(
-    initial.lamps && initial.lamps.length > 0 ? initial.lamps : DEFAULT_LAMPS
+    initial.lamps ?? DEFAULT_LAMPS
   );
   const [areas, setAreas] = useState<EntertainmentArea[]>(
     initial.areas && initial.areas.length > 0 ? initial.areas : DEFAULT_AREAS
@@ -97,7 +180,6 @@ export default function App() {
     initial.activeAreaId || DEFAULT_AREAS[0].id
   );
   const [toastMsg, setToastMsg] = useState<string | null>(null);
-  const [, setClockTick] = useState(0);
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -119,6 +201,7 @@ export default function App() {
   useEffect(() => {
     try {
       const data: PersistedState = {
+        schemaVersion: 2,
         lang,
         dark,
         glassBlur,
@@ -286,13 +369,6 @@ export default function App() {
     [desktopMode, rememberClose]
   );
 
-  useEffect(() => {
-    const anyPairing = bridges.some((b) => b.pairingUntil && b.pairingUntil > Date.now());
-    if (!anyPairing) return;
-    const id = window.setInterval(() => setClockTick((n) => n + 1), 1000);
-    return () => window.clearInterval(id);
-  }, [bridges]);
-
   const handleForgetScreen = useCallback(() => {
     if (!desktopMode) return;
     void tauriBridge.forgetScreen().catch(() => {});
@@ -352,8 +428,8 @@ export default function App() {
       );
       showToast(
         lang === 'fr'
-          ? `« ${lamp.name} » ajoutée à LumiSpace.`
-          : `Added "${lamp.name}" to LumiSpace.`
+          ? `« ${lamp.name} » ajoutée.`
+          : `Added "${lamp.name}".`
       );
     },
     [lang, showToast]
@@ -361,13 +437,18 @@ export default function App() {
 
   const handleRemoveLampFromArea = useCallback(
     (uid: string, areaId: string) => {
-      setAreas((prev) =>
-        prev.map((a) =>
+      setAreas((prev) => {
+        const nextAreas = prev.map((a) =>
           a.id === areaId
             ? { ...a, lampIds: a.lampIds.filter((id) => id !== uid) }
             : a
-        )
-      );
+        );
+        const stillUsed = nextAreas.some((a) => a.lampIds.includes(uid));
+        if (!stillUsed) {
+          setLamps((curr) => curr.filter((l) => l.uid !== uid));
+        }
+        return nextAreas;
+      });
     },
     []
   );
@@ -382,8 +463,8 @@ export default function App() {
       if (found) {
         showToast(
           lang === 'fr'
-            ? `Commande IDENTIFY (0x21) envoyée à ${found.name}.`
-            : `Sent IDENTIFY (0x21) blink to ${found.name}.`
+            ? `Clignotement envoyé à « ${found.name} ».`
+            : `Blink sent to "${found.name}".`
         );
       }
     },
@@ -396,13 +477,13 @@ export default function App() {
         name
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, '-')
-          .replace(/^-|-$/g, '') || `zone-${Date.now()}`;
+          .replace(/^-|-$/g, '') || `espace-${Date.now()}`;
       const id = areas.some((a) => a.id === slug) ? `${slug}-${Date.now()}` : slug;
       const newArea: EntertainmentArea = {
         id,
         name,
         roomType: 'living',
-        lampIds: lamps.slice(0, 2).map((l) => l.uid),
+        lampIds: [],
       };
       setAreas((prev) => [...prev, newArea]);
       setActiveAreaId(id);
@@ -410,7 +491,21 @@ export default function App() {
         lang === 'fr' ? `Espace « ${name} » créé.` : `Created space "${name}".`
       );
     },
-    [areas, lamps, lang, showToast]
+    [areas, lang, showToast]
+  );
+
+  const handleDeleteArea = useCallback(
+    (areaId: string) => {
+      if (areas.length <= 1) return;
+      setAreas((prev) => {
+        const next = prev.filter((a) => a.id !== areaId);
+        if (activeAreaId === areaId && next[0]) {
+          setActiveAreaId(next[0].id);
+        }
+        return next;
+      });
+    },
+    [areas.length, activeAreaId]
   );
 
   const handleAddBridge = useCallback(
@@ -418,106 +513,18 @@ export default function App() {
       setBridges((prev) => [...prev, bridge]);
       showToast(
         lang === 'fr'
-          ? `Pont « ${bridge.name} » ajouté.`
-          : `Added bridge "${bridge.name}".`
+          ? `Appareil « ${bridge.name} » enregistré.`
+          : `Saved device "${bridge.name}".`
       );
     },
     [lang, showToast]
   );
 
-  const handleStartPairing = useCallback(
+  const handleRemoveBridge = useCallback(
     (bridgeId: string) => {
-      const until = Date.now() + 120_000;
-      setBridges((prev) =>
-        prev.map((b) => (b.id === bridgeId ? { ...b, pairingUntil: until } : b))
-      );
-      showToast(
-        lang === 'fr'
-          ? 'Pont en mode appairage ESP-NOW (120 s)…'
-          : 'Bridge entered ESP-NOW pairing mode (120 s)…'
-      );
-
-      setTimeout(() => {
-        const uid = `lamp-radio-${Date.now()}`;
-        const nextNum = Math.floor(Math.random() * 80) + 10;
-        const x = 32;
-        const y = 78;
-        const discovered: LumiLamp = {
-          id: nextNum,
-          uid,
-          name:
-            lang === 'fr'
-              ? `Lampe Radio ESP #${nextNum}`
-              : `ESP Radio Lamp #${nextNum}`,
-          bridgeId,
-          protocol: 'bridge',
-          formFactor: 'bulb',
-          mac: `A4:CF:12:9E:${nextNum.toString(16).toUpperCase()}:04`,
-          leds: 24,
-          segments: 1,
-          online: true,
-          rssi: -54,
-          x,
-          y,
-          autoMap: true,
-          ringSegments: computeAutoRingArc(x, y, 1),
-          intensity: 0.85,
-          smooth: 0.35,
-          enabled: true,
-          haOverride: false,
-          haColor: [255, 200, 120],
-        };
-        setLamps((prev) => [...prev, discovered]);
-        setAreas((prev) =>
-          prev.map((a) =>
-            a.id === activeAreaId
-              ? { ...a, lampIds: [...a.lampIds, uid] }
-              : a
-          )
-        );
-        setBridges((prev) =>
-          prev.map((b) =>
-            b.id === bridgeId
-              ? { ...b, pairingUntil: null, lampCount: b.lampCount + 1 }
-              : b
-          )
-        );
-        showToast(
-          lang === 'fr'
-            ? `Nouvelle lampe appairée : ${discovered.name} (ajoutée à l’espace actif).`
-            : `Paired new lamp: ${discovered.name} (added to active space).`
-        );
-      }, 2400);
+      setBridges((prev) => prev.filter((b) => b.id !== bridgeId));
     },
-    [activeAreaId, lang, showToast]
-  );
-
-  const handleUpdateBridgeChannel = useCallback(
-    (bridgeId: string, channel: number) => {
-      setBridges((prev) =>
-        prev.map((b) => (b.id === bridgeId ? { ...b, channel } : b))
-      );
-      showToast(
-        lang === 'fr'
-          ? `Canal radio ESP-NOW changé vers CH ${channel}.`
-          : `ESP-NOW radio channel set to CH ${channel}.`
-      );
-    },
-    [lang, showToast]
-  );
-
-  const handleBridgeFirmwareUpdated = useCallback(
-    (bridgeId: string, newFw: string) => {
-      setBridges((prev) =>
-        prev.map((b) => (b.id === bridgeId ? { ...b, fw: newFw } : b))
-      );
-      showToast(
-        lang === 'fr'
-          ? `Pont mis à jour vers le firmware ${newFw}.`
-          : `Bridge updated to firmware ${newFw}.`
-      );
-    },
-    [lang, showToast]
+    []
   );
 
   const handleResetDefaults = useCallback(() => {
@@ -533,10 +540,13 @@ export default function App() {
     );
   }, [lang, showToast]);
 
-  const activeArea = areas.find((a) => a.id === activeAreaId) || areas[0];
-  const activeLampCount = lamps.filter(
-    (l) => activeArea?.lampIds.includes(l.uid) && l.enabled && l.online
-  ).length;
+  const activeDriverLabel =
+    DRIVERS.find((d) => d.id === settings.driver)?.label || settings.driver;
+  const outputSummary = settings.ip.trim()
+    ? activeDriverLabel
+    : lang === 'fr'
+      ? 'Non configuré'
+      : 'Not set up';
 
   return (
     <div className="min-h-screen relative flex bg-[#F4F6FB] dark:bg-[#0B0D14] text-slate-900 dark:text-slate-100 transition-colors duration-300">
@@ -549,7 +559,7 @@ export default function App() {
         dark={dark}
         onToggleTheme={() => setDark((d) => !d)}
         running={running}
-        activeLampCount={activeLampCount}
+        outputSummary={outputSummary}
       />
 
       <main className="relative z-10 flex-1 min-w-0 px-4 sm:px-7 lg:px-9 py-6 lg:py-8 max-w-[1440px] mx-auto w-full">
@@ -594,6 +604,7 @@ export default function App() {
             activeAreaId={activeAreaId}
             onSelectArea={setActiveAreaId}
             onCreateArea={handleCreateArea}
+            onDeleteArea={handleDeleteArea}
             lamps={lamps}
             bridges={bridges}
             lampColors={engine.lampColors}
@@ -610,9 +621,7 @@ export default function App() {
             lang={lang}
             bridges={bridges}
             onAddBridge={handleAddBridge}
-            onStartPairing={handleStartPairing}
-            onUpdateBridgeChannel={handleUpdateBridgeChannel}
-            onBridgeFirmwareUpdated={handleBridgeFirmwareUpdated}
+            onRemoveBridge={handleRemoveBridge}
             settings={settings}
             onUpdateSettings={handleUpdateSettings}
             effectiveLayout={engine.effectiveLayout}

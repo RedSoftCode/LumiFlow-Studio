@@ -17,7 +17,7 @@ interface AppUpdaterPanelProps {
 
 type UpdateState = 'idle' | 'checking' | 'available' | 'uptodate' | 'installing' | 'installed';
 
-const CURRENT_VERSION = '2.0.5';
+const CURRENT_VERSION = '2.0.6';
 
 export const AppUpdaterPanel: React.FC<AppUpdaterPanelProps> = ({ lang }) => {
   const desktopMode = isTauriDesktop();
@@ -27,8 +27,8 @@ export const AppUpdaterPanel: React.FC<AppUpdaterPanelProps> = ({ lang }) => {
   const [latestVersion, setLatestVersion] = useState<string>(CURRENT_VERSION);
   const [releaseNotes, setReleaseNotes] = useState<string>(
     lang === 'fr'
-      ? '• LumiFlow Studio v2.0.0 : interface Material 3 Expressive à verre dépoli\n• Éditeur spatial LumiSpace 2D pour ponts ESP-NOW et lumières multi-protocoles\n• Rendu Canvas optimisé + mise en veille automatique\n• Firmware embarqué ESP32-S2 & Pont ESP-NOW'
-      : '• LumiFlow Studio v2.0.0: Material 3 Expressive frosted glass interface\n• LumiSpace 2D spatial editor for ESP-NOW bridges and multi-protocol lights\n• Optimized Canvas LED ring renderer + automatic idle pause\n• Bundled ESP32-S2 & ESP-NOW Bridge firmware'
+      ? '• Nouvel onglet « Matériel » simplifié et guidé étape par étape\n• Suppression complète de tous les appareils fictifs et exemples inactifs\n• Interfaces Synchro et Espaces allégées et plus claires\n• Nettoyage automatique des anciens chemins /dev/ttyACM0 sous Windows'
+      : '• Redesigned step-by-step "Hardware" tab for everyday clarity\n• Removed all fictional demo devices and inactive examples\n• Lighter, simpler Sync and Spaces views\n• Automatic cleanup of stale Linux /dev/ttyACM0 paths on Windows'
   );
   const [showNotes, setShowNotes] = useState(false);
   const [downloadPct, setDownloadPct] = useState(0);

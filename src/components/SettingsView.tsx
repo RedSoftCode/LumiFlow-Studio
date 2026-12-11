@@ -107,7 +107,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             {t('settings_title')}
           </h1>
           <p className="mt-1 text-[13.5px] text-slate-500 dark:text-slate-400">
-            LumiFlow Studio v2.0 · Protocole Pont v1
+            LumiFlow Studio v2.0.6
           </p>
         </div>
 
@@ -124,18 +124,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             )}
             <span>{t('export_settings')}</span>
           </button>
-          <button
-            type="button"
-            onClick={handleExportEntertainment}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-[13px] font-medium m3-glass text-slate-800 dark:text-slate-100 hover:bg-white/90 dark:hover:bg-white/12 transition-colors cursor-pointer whitespace-nowrap"
-          >
-            {downloaded === 'bridge' ? (
-              <Check className="w-4 h-4 text-emerald-500" />
-            ) : (
-              <Download className="w-4 h-4 text-[#4C8DFF]" />
-            )}
-            <span>entertainment.json</span>
-          </button>
+          {lamps.length > 0 && (
+            <button
+              type="button"
+              onClick={handleExportEntertainment}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-[13px] font-medium m3-glass text-slate-800 dark:text-slate-100 hover:bg-white/90 dark:hover:bg-white/12 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {downloaded === 'bridge' ? (
+                <Check className="w-4 h-4 text-emerald-500" />
+              ) : (
+                <Download className="w-4 h-4 text-[#4C8DFF]" />
+              )}
+              <span>entertainment.json</span>
+            </button>
+          )}
         </div>
       </header>
 
@@ -357,13 +359,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     {t('about_title')}
                   </h2>
                   <span className="font-mono text-[12.5px] text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
-                    v2.0.5 · MIT
+                    v2.0.6 · MIT
                   </span>
                 </div>
                 <p className="mt-1 text-[13px] leading-relaxed text-slate-600 dark:text-slate-300">
                   {lang === 'fr'
-                    ? 'Éclairage ambiant open-source multi-ponts pour Windows 11 & Linux, rubans LED USB/réseau, ponts radio ESP-NOW et espaces LumiSpace.'
-                    : 'Open-source multi-bridge ambient lighting for Windows 11 & Linux, USB/network LED strips, ESP-NOW radio bridges, and LumiSpace rooms.'}
+                    ? 'Éclairage ambiant open-source pour Windows 11 et Linux, compatible USB, WLED, Govee, ponts LumiFlow, E1.31 et Art-Net.'
+                    : 'Open-source ambient lighting for Windows 11 and Linux, supporting USB, WLED, Govee, LumiFlow bridges, E1.31, and Art-Net.'}
                 </p>
               </div>
             </div>

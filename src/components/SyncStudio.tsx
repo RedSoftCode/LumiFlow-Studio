@@ -1,25 +1,26 @@
 import React, { useEffect, useRef } from 'react';
 import {
+  ChevronRight,
+  Cpu,
+  Film,
   Flame,
   Gamepad2,
+  Layers,
   Monitor,
   Power,
   Sparkles,
-  Film,
-  Layers,
-  ChevronRight,
 } from 'lucide-react';
 import {
-  LumiLamp,
   EntertainmentArea,
   Lang,
   LumiFlowSettings,
+  LumiLamp,
   PresetId,
   Rgb,
   SceneSourceId,
   SyncMode,
 } from '../types/lumiflow';
-import { AMBIENT_PALETTES } from '../data/defaults';
+import { AMBIENT_PALETTES, DRIVERS } from '../data/defaults';
 import { hexToRgb, rgbCss, rgbToHex } from '../engine/colorMath';
 import { TRANSLATIONS } from '../i18n/translations';
 import { M3Slider } from './M3Slider';
@@ -102,6 +103,9 @@ export const SyncStudio: React.FC<SyncStudioProps> = ({
   const areaLamps = lamps.filter((l) => activeArea?.lampIds.includes(l.uid));
   const enabledCount = areaLamps.filter((l) => l.enabled && l.online).length;
 
+  const driverMeta = DRIVERS.find((d) => d.id === settings.driver);
+  const hasOutput = settings.ip.trim().length > 0;
+
   const sources: Array<{
     id: SceneSourceId;
     label: string;
@@ -121,6 +125,19 @@ export const SyncStudio: React.FC<SyncStudioProps> = ({
         ? t('sync_test')
         : t('sync_active');
 
+  const subtitleParts: string[] = [statusText];
+  if (hasOutput) {
+    subtitleParts.push(`${driverMeta?.label || settings.driver} (${settings.ip.trim()})`);
+  } else {
+    subtitleParts.push(lang === 'fr' ? 'Aucun matériel configuré' : 'No hardware configured');
+  }
+  if (areaLamps.length > 0) {
+    subtitleParts.push(`${enabledCount} ${t('lamps_synced')}`);
+  }
+  if (running && measuredFps > 0) {
+    subtitleParts.push(`${measuredFps} Hz`);
+  }
+
   return (
     <div className="space-y-6 pb-20 lg:pb-6">
       {/* Clean Contextual Header */}
@@ -130,11 +147,10 @@ export const SyncStudio: React.FC<SyncStudioProps> = ({
             {t('sync_title')}
           </h1>
           <p className="mt-1 text-[13.5px] text-slate-500 dark:text-slate-400 tabular-nums">
-            {statusText} · {activeArea?.name} · {enabledCount} {t('lamps_synced')} · {running ? `${measuredFps} Hz` : '0 Hz'}
+            {subtitleParts.join(' · ')}
           </p>
         </div>
 
-        {/* Screen Capture / Desktop Monitor Switcher */}
         <div className="flex items-center gap-2.5 shrink-0">
           {desktopMode ? (
             <button
@@ -167,6 +183,27 @@ export const SyncStudio: React.FC<SyncStudioProps> = ({
         </div>
       </header>
 
+      {/* First-run gentle prompt when no hardware is configured yet */}
+      {!hasOutput && !desktopError && onOpenBridges && (
+        <div className="m3-glass rounded-[22px] px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <Cpu className="w-5 h-5 text-[#356BF5] dark:text-[#7AA9FF] shrink-0" />
+            <p className="text-[13.5px] text-slate-700 dark:text-slate-200">
+              {lang === 'fr'
+                ? 'Configurez votre ruban USB ou votre lampe Wi-Fi pour démarrer la synchronisation.'
+                : 'Set up your USB strip or Wi-Fi light to start syncing.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenBridges}
+            className="px-4 py-2 rounded-full text-[13px] font-medium bg-[#356BF5] text-white hover:bg-[#2A5DE0] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            {lang === 'fr' ? 'Configurer le matériel' : 'Set up hardware'}
+          </button>
+        </div>
+      )}
+
       {screenError && (
         <div className="m3-glass rounded-[20px] px-4 py-3 text-[13px] text-amber-700 dark:text-amber-300">
           {screenError}
@@ -178,8 +215,8 @@ export const SyncStudio: React.FC<SyncStudioProps> = ({
           <p className="text-[13px] text-rose-600 dark:text-rose-300">
             {desktopError.code === 'no_ip'
               ? lang === 'fr'
-                ? 'Aucune adresse IP configurée : renseigne l’adresse IP de ta lampe ou de ton pont dans « Ponts & LED » avant de lancer la synchro.'
-                : 'No IP address configured: enter your light or bridge IP in "Bridges & LED" before starting sync.'
+                ? 'Aucun port USB ou adresse IP configuré. Rendez-vous dans « Matériel » pour connecter votre éclairage.'
+                : 'No USB port or IP address configured. Open "Hardware" to connect your lighting.'
               : desktopError.msg}
           </p>
           {onOpenBridges && (
@@ -188,54 +225,63 @@ export const SyncStudio: React.FC<SyncStudioProps> = ({
               onClick={onOpenBridges}
               className="px-3.5 py-1.5 rounded-full text-[12.5px] font-medium bg-[#356BF5] text-white hover:bg-[#2A5DE0] transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              {lang === 'fr' ? 'Ouvrir Ponts & LED' : 'Open Bridges & LED'}
+              {lang === 'fr' ? 'Ouvrir Matériel' : 'Open Hardware'}
             </button>
           )}
         </div>
       )}
 
       {/* Main Split Workspace */}
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-6 items-stretch">
-        <section className="m3-glass rounded-[32px] p-5 sm:p-7 flex flex-col justify-between relative overflow-hidden min-h-[460px] lg:min-h-[540px]">
-          <div className="flex flex-wrap items-center justify-between gap-3 relative z-10">
-            <div className="flex items-center gap-1 p-1 rounded-full bg-slate-900/6 dark:bg-white/6">
-              {sources.map((s) => {
-                const Icon = s.icon;
-                const active = source === s.id && mode === 'sync';
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => {
-                      if (mode !== 'sync') onChangeMode('sync');
-                      onChangeSource(s.id);
-                    }}
-                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0 ${
-                      active
-                        ? 'bg-white dark:bg-[#2A314A] text-slate-900 dark:text-white shadow-sm'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    <Icon className="w-3.5 h-3.5" />
-                    <span>{s.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_350px] gap-6 items-stretch">
+        <section className="m3-glass rounded-[28px] p-5 sm:p-6 flex flex-col justify-between relative overflow-hidden min-h-[440px] lg:min-h-[520px]">
+          {/* Top bar inside stage: only show if browser preview OR user has placed lamps */}
+          {(!desktopMode || areaLamps.length > 0) && (
+            <div className="flex flex-wrap items-center justify-between gap-3 relative z-10">
+              {!desktopMode ? (
+                <div className="flex items-center gap-1 p-1 rounded-full bg-slate-900/6 dark:bg-white/6">
+                  {sources.map((s) => {
+                    const Icon = s.icon;
+                    const active = source === s.id && mode === 'sync';
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => {
+                          if (mode !== 'sync') onChangeMode('sync');
+                          onChangeSource(s.id);
+                        }}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12.5px] font-medium transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0 ${
+                          active
+                            ? 'bg-white dark:bg-[#2A314A] text-slate-900 dark:text-white shadow-sm'
+                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5" />
+                        <span>{s.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div />
+              )}
 
-            <button
-              type="button"
-              onClick={onOpenLumiSpace}
-              className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#2A5EE8] dark:text-[#96BCFF] hover:underline cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Layers className="w-3.5 h-3.5" />
-              <span>{activeArea?.name}</span>
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
+              {areaLamps.length > 0 && (
+                <button
+                  type="button"
+                  onClick={onOpenLumiSpace}
+                  className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#2A5EE8] dark:text-[#96BCFF] hover:underline cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>{activeArea?.name}</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
 
           <div className="relative flex-1 flex items-center justify-center my-4">
-            <div className="relative w-full max-w-[760px] aspect-[1000/628]">
+            <div className="relative w-full max-w-[740px] aspect-[1000/628]">
               {areaLamps.map((lamp) => {
                 const segs = lampColors[lamp.uid] || [[50, 70, 120]];
                 const primary = segs[Math.floor(segs.length / 2)] || [60, 90, 180];
@@ -268,7 +314,6 @@ export const SyncStudio: React.FC<SyncStudioProps> = ({
                 );
               })}
 
-              {/* GPU-friendly Canvas LED Ring + Soft Halo (replaces 240+ SVG DOM nodes & heavy SVG blur) */}
               <canvas
                 ref={ringCanvasRef}
                 width={1000}
@@ -277,9 +322,8 @@ export const SyncStudio: React.FC<SyncStudioProps> = ({
                 aria-label="Aperçu en direct de l'anneau LED"
               />
 
-              {/* Live Monitor Screen Canvas seated inside the LED Ring */}
               <div
-                className="absolute z-20 rounded-[18px] overflow-hidden border border-white/16 shadow-[0_24px_60px_rgba(0,0,0,0.55)] bg-[#090C14]"
+                className="absolute z-20 rounded-[18px] overflow-hidden border border-white/16 shadow-[0_24px_60px_rgba(0,0,0,0.45)] bg-[#090C14]"
                 style={{
                   left: '12%',
                   top: '15.92%',
@@ -292,9 +336,19 @@ export const SyncStudio: React.FC<SyncStudioProps> = ({
                   width={480}
                   height={270}
                   className={`w-full h-full object-cover transition-opacity duration-500 ${
-                    running && mode === 'sync' ? 'opacity-100' : 'opacity-25'
+                    running && mode === 'sync' && !desktopMode ? 'opacity-100' : 'opacity-20'
                   }`}
                 />
+                {desktopMode && running && mode === 'sync' && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/30">
+                    <span className="font-display text-[15px] font-medium text-white/85">
+                      {lang === 'fr' ? 'Capture d’écran active' : 'Live screen capture'}
+                    </span>
+                    <span className="mt-1 text-[12px] text-white/50 tabular-nums">
+                      {measuredFps > 0 ? `${measuredFps} Hz` : ''}
+                    </span>
+                  </div>
+                )}
                 {mode === 'ambient' && running && (
                   <div
                     className="absolute inset-0 transition-all duration-500"
@@ -317,16 +371,16 @@ export const SyncStudio: React.FC<SyncStudioProps> = ({
             </div>
           </div>
 
-          {/* Stage Footer: Expressive Power Orb + Quick Metrics */}
+          {/* Stage Footer */}
           <div className="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-slate-900/8 dark:border-white/8 relative z-10">
             <div className="flex items-center gap-4">
               <button
                 type="button"
                 onClick={onToggleRunning}
-                className={`group relative inline-flex items-center gap-3 px-6 py-3.5 rounded-[24px] font-display font-medium text-[15px] transition-all duration-200 cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`group relative inline-flex items-center gap-3 px-6 py-3.5 rounded-[22px] font-display font-medium text-[15px] transition-all duration-200 cursor-pointer whitespace-nowrap shrink-0 ${
                   running
-                    ? 'bg-gradient-to-r from-[#356BF5] via-[#667BFF] to-[#987BFF] text-white shadow-[0_10px_30px_rgba(76,125,255,0.38)] hover:brightness-110 active:scale-[0.98]'
-                    : 'bg-slate-900/8 dark:bg-white/10 text-slate-800 dark:text-white hover:bg-slate-900/12 dark:hover:bg-white/15 active:scale-[0.98]'
+                    ? 'bg-gradient-to-r from-[#356BF5] via-[#667BFF] to-[#987BFF] text-white shadow-[0_10px_28px_rgba(76,125,255,0.35)] hover:brightness-110 active:scale-[0.98]'
+                    : 'bg-[#356BF5] text-white hover:bg-[#2A5DE0] active:scale-[0.98]'
                 }`}
               >
                 <Power className="w-[18px] h-[18px]" />
@@ -334,72 +388,71 @@ export const SyncStudio: React.FC<SyncStudioProps> = ({
               </button>
 
               <div className="hidden sm:block text-[13px] text-slate-500 dark:text-slate-400 tabular-nums">
-                {settings.leds} LED · {effectiveLayout.join(' / ')}
+                {settings.leds} LED ({effectiveLayout.join(' / ')})
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 max-w-full">
-              {areaLamps.slice(0, 5).map((lamp) => {
-                const segs = lampColors[lamp.uid] || [[40, 50, 75]];
-                const c = segs[0] || [40, 50, 75];
-                return (
-                  <button
-                    key={lamp.uid}
-                    type="button"
-                    onClick={onOpenLumiSpace}
-                    className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900/5 dark:bg-white/6 hover:bg-slate-900/10 dark:hover:bg-white/10 transition-colors cursor-pointer shrink-0"
-                  >
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0"
-                      style={{
-                        background:
-                          running && lamp.enabled ? rgbCss(c) : 'rgba(148,163,184,0.4)',
-                      }}
-                    />
-                    <span className="text-[12px] font-medium text-slate-700 dark:text-slate-200 max-w-[125px] truncate">
-                      {lamp.name}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+            {areaLamps.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 max-w-full">
+                {areaLamps.slice(0, 5).map((lamp) => {
+                  const segs = lampColors[lamp.uid] || [[40, 50, 75]];
+                  const c = segs[0] || [40, 50, 75];
+                  return (
+                    <button
+                      key={lamp.uid}
+                      type="button"
+                      onClick={onOpenLumiSpace}
+                      className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900/5 dark:bg-white/6 hover:bg-slate-900/10 dark:hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+                    >
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{
+                          background:
+                            running && lamp.enabled ? rgbCss(c) : 'rgba(148,163,184,0.4)',
+                        }}
+                      />
+                      <span className="text-[12px] font-medium text-slate-700 dark:text-slate-200 max-w-[125px] truncate">
+                        {lamp.name}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </section>
 
-        {/* Right Expressive Control Dock */}
-        <aside className="m3-glass rounded-[32px] p-6 flex flex-col gap-6">
-          {/* Active Entertainment Area Switcher */}
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
+        {/* Right Control Dock */}
+        <aside className="m3-glass rounded-[28px] p-6 flex flex-col gap-6">
+          {/* Show space switcher only if user created multiple spaces */}
+          {areas.length > 1 && (
+            <div className="space-y-2">
               <span className="text-[13px] font-medium text-slate-500 dark:text-slate-400">
                 {t('area_active')}
               </span>
-              <span className="text-[12px] text-slate-500 dark:text-slate-400 tabular-nums">
-                {enabledCount}/{areaLamps.length}
-              </span>
+              <div className="flex flex-wrap gap-1.5 p-1 rounded-[18px] bg-slate-900/6 dark:bg-white/6">
+                {areas.slice(0, 4).map((area) => {
+                  const sel = area.id === activeAreaId;
+                  return (
+                    <button
+                      key={area.id}
+                      type="button"
+                      onClick={() => onSelectArea(area.id)}
+                      className={`flex-1 min-w-[80px] px-2.5 py-2 rounded-[14px] text-[12.5px] font-medium transition-all duration-150 cursor-pointer truncate ${
+                        sel
+                          ? 'bg-white dark:bg-[#2A314A] text-slate-900 dark:text-white shadow-sm'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {area.name}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <div className="grid grid-cols-3 gap-1.5 p-1 rounded-[20px] bg-slate-900/6 dark:bg-white/6">
-              {areas.slice(0, 3).map((area) => {
-                const sel = area.id === activeAreaId;
-                return (
-                  <button
-                    key={area.id}
-                    type="button"
-                    onClick={() => onSelectArea(area.id)}
-                    className={`px-2.5 py-2 rounded-[16px] text-[12.5px] font-medium transition-all duration-150 cursor-pointer truncate ${
-                      sel
-                        ? 'bg-white dark:bg-[#2A314A] text-slate-900 dark:text-white shadow-sm'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    {area.name.split(' ')[0]}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          )}
 
-          {/* Dynamics Mode Selector (M3 Expressive Soft Tiles) */}
+          {/* Light Feel */}
           <div className="space-y-3">
             <h2 className="text-[13px] font-medium text-slate-500 dark:text-slate-400">
               {t('mode_heading')}
@@ -428,7 +481,7 @@ export const SyncStudio: React.FC<SyncStudioProps> = ({
                         onChangeMode('ambient');
                       }
                     }}
-                    className={`p-3.5 rounded-[22px] text-left transition-all duration-200 cursor-pointer border ${
+                    className={`p-3.5 rounded-[20px] text-left transition-all duration-200 cursor-pointer border ${
                       isSelected
                         ? 'bg-[#356BF5]/14 dark:bg-[#669CFF]/18 border-[#356BF5]/45 dark:border-[#7CAEFF]/45 text-slate-900 dark:text-white'
                         : 'bg-slate-900/4 dark:bg-white/4 border-transparent text-slate-700 dark:text-slate-200 hover:bg-slate-900/8 dark:hover:bg-white/8'
@@ -437,7 +490,7 @@ export const SyncStudio: React.FC<SyncStudioProps> = ({
                     <div className="font-display font-medium text-[14px] leading-snug">
                       {item.label}
                     </div>
-                    <div className="mt-1 text-[11.5px] leading-snug text-slate-500 dark:text-slate-400 line-clamp-2">
+                    <div className="mt-1 text-[11.5px] leading-snug text-slate-500 dark:text-slate-400">
                       {item.sub}
                     </div>
                   </button>
@@ -446,12 +499,12 @@ export const SyncStudio: React.FC<SyncStudioProps> = ({
             </div>
           </div>
 
-          {/* Static Ambient Palette Selector when in Ambient Mode */}
+          {/* Static Ambient Palette Selector */}
           {mode === 'ambient' && (
-            <div className="space-y-3 pt-1 border-t border-slate-900/8 dark:border-white/8">
-              <div className="flex items-center justify-between pt-3">
+            <div className="space-y-3 pt-4 border-t border-slate-900/8 dark:border-white/8">
+              <div className="flex items-center justify-between">
                 <span className="text-[13px] font-medium text-slate-600 dark:text-slate-300">
-                  {lang === 'fr' ? 'Palettes d’ambiance' : 'Ambient palettes'}
+                  {lang === 'fr' ? 'Couleurs d’ambiance' : 'Ambient colors'}
                 </span>
                 <div className="flex items-center gap-2">
                   <input
@@ -496,7 +549,7 @@ export const SyncStudio: React.FC<SyncStudioProps> = ({
             </div>
           )}
 
-          {/* Expressive Tactile Sliders */}
+          {/* Sliders */}
           <div className="space-y-5 pt-4 border-t border-slate-900/8 dark:border-white/8">
             <M3Slider
               label={t('brightness')}
@@ -526,7 +579,9 @@ export const SyncStudio: React.FC<SyncStudioProps> = ({
               step={0.05}
               displayValue={
                 settings.warmth === 0
-                  ? 'Neutre'
+                  ? lang === 'fr'
+                    ? 'Neutre'
+                    : 'Neutral'
                   : settings.warmth > 0
                     ? `+${Math.round(settings.warmth * 100)} K`
                     : `${Math.round(settings.warmth * 100)} K`

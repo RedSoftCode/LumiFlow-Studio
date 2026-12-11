@@ -86,6 +86,10 @@ pub fn load(path: &Path) -> Settings {
             apply_json(&mut s, &v);
         }
     }
+    #[cfg(target_os = "windows")]
+    if s.ip.starts_with("/dev/") {
+        s.ip.clear();
+    }
     s
 }
 
