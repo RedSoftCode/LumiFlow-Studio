@@ -75,7 +75,170 @@ impl FrameSource for AutoSource {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "windows")]
+static MONITOR_INDEX: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+#[cfg(target_os = "windows")]
+pub fn next_screen() {
+    MONITOR_INDEX.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg(target_os = "windows")]
+mod imp {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{mpsc, Arc};
+    use std::thread::{self, JoinHandle};
+    use std::time::{Duration, Instant};
+
+    use lumiflow_core::colors::Rgbf;
+    use lumiflow_core::{FrameSource, FrameView, Mailbox, Pacer, Sampler};
+    use xcap::Monitor;
+
+    pub struct ScapSource {
+        fps: f32,
+        sampler: Option<Sampler>,
+        mailbox: Mailbox,
+        quit: Arc<AtomicBool>,
+        thread: Option<JoinHandle<()>>,
+    }
+
+    impl ScapSource {
+        pub fn new() -> Self {
+            ScapSource {
+                fps: 30.0,
+                sampler: None,
+                mailbox: Mailbox::new(),
+                quit: Arc::new(AtomicBool::new(false)),
+                thread: None,
+            }
+        }
+    }
+
+    fn run(
+        fps: f32,
+        mut sampler: Sampler,
+        mailbox: Mailbox,
+        quit: Arc<AtomicBool>,
+        ready: mpsc::Sender<Result<(), String>>,
+    ) {
+        let mut monitors = match Monitor::all() {
+            Ok(m) if !m.is_empty() => m,
+            Ok(_) => {
+                let _ = ready.send(Err("no display found on this computer".into()));
+                return;
+            }
+            Err(e) => {
+                let _ = ready.send(Err(format!("cannot list displays: {e}")));
+                return;
+            }
+        };
+        monitors.sort_by_key(|m| !m.is_primary().unwrap_or(false));
+        let idx = super::MONITOR_INDEX.load(Ordering::Relaxed) % monitors.len();
+        let monitor = monitors[idx].clone();
+
+        let mut colors = Vec::new();
+        match monitor.capture_image() {
+            Ok(img) => {
+                let v = FrameView::packed(
+                    img.as_raw(),
+                    img.width() as usize,
+                    img.height() as usize,
+                    4,
+                    [0, 1, 2],
+                );
+                if sampler.sample(&v, &mut colors) {
+                    mailbox.post(&mut colors);
+                }
+            }
+            Err(e) => {
+                let _ = ready.send(Err(format!("screen capture failed: {e}")));
+                return;
+            }
+        }
+        let _ = ready.send(Ok(()));
+
+        let period = Duration::from_secs_f32((1.0 / fps.clamp(1.0, 60.0)).max(0.005));
+        let mut pacer = Pacer::new(fps);
+        let mut consecutive_errors = 0u32;
+
+        while !quit.load(Ordering::SeqCst) {
+            let t0 = Instant::now();
+            match monitor.capture_image() {
+                Ok(img) => {
+                    consecutive_errors = 0;
+                    if pacer.due(Instant::now()) {
+                        let v = FrameView::packed(
+                            img.as_raw(),
+                            img.width() as usize,
+                            img.height() as usize,
+                            4,
+                            [0, 1, 2],
+                        );
+                        if sampler.sample(&v, &mut colors) {
+                            mailbox.post(&mut colors);
+                        }
+                    }
+                }
+                Err(e) => {
+                    consecutive_errors += 1;
+                    if consecutive_errors >= 10 {
+                        mailbox.fail(format!("screen capture failed: {e}"));
+                        break;
+                    }
+                    thread::sleep(Duration::from_millis(50));
+                    continue;
+                }
+            }
+            let elapsed = t0.elapsed();
+            if elapsed < period {
+                thread::sleep(period - elapsed);
+            }
+        }
+    }
+
+    impl FrameSource for ScapSource {
+        fn configure(&mut self, fps: f32, sampler: Sampler) {
+            self.fps = fps.clamp(1.0, 60.0);
+            self.sampler = Some(sampler);
+        }
+
+        fn start(&mut self) -> Result<(), String> {
+            let sampler = self.sampler.clone().ok_or("capture not configured")?;
+            let (ready_tx, ready_rx) = mpsc::channel();
+            let (fps, mailbox, quit) = (self.fps, self.mailbox.clone(), self.quit.clone());
+            self.thread = Some(thread::spawn(move || {
+                run(fps, sampler, mailbox, quit, ready_tx)
+            }));
+            match ready_rx.recv() {
+                Ok(r) => r,
+                Err(_) => Err("the capture thread stopped unexpectedly".into()),
+            }
+        }
+
+        fn frame(&mut self, out: &mut Vec<Rgbf>, timeout: Duration) -> Result<bool, String> {
+            self.mailbox.take(out, timeout)
+        }
+
+        fn backend(&self) -> &'static str {
+            "xcap-win"
+        }
+
+        fn stop(&mut self) {
+            self.quit.store(true, Ordering::SeqCst);
+            if let Some(t) = self.thread.take() {
+                let t0 = Instant::now();
+                while !t.is_finished() && t0.elapsed() < Duration::from_millis(500) {
+                    thread::sleep(Duration::from_millis(10));
+                }
+                if t.is_finished() {
+                    let _ = t.join();
+                }
+            }
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 mod imp {
     use std::time::Duration;
 

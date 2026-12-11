@@ -155,7 +155,7 @@ export function mapRawSettingsToStudio(
   return {
     ...fallback,
     driver,
-    ip: typeof raw.ip === 'string' && raw.ip.length > 0 ? raw.ip : fallback.ip,
+    ip: typeof raw.ip === 'string' ? raw.ip : fallback.ip,
     bridgeIp: typeof raw.bridge === 'string' ? raw.bridge : fallback.bridgeIp,
     leds: typeof raw.leds === 'number' && raw.leds > 0 ? raw.leds : fallback.leds,
     layout:

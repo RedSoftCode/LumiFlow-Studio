@@ -251,6 +251,8 @@ fn forget_screen(app: AppHandle, state: State<'_, AppState>) {
     if let Some(p) = capture_pw::token_file() {
         let _ = std::fs::remove_file(p);
     }
+    #[cfg(target_os = "windows")]
+    capture::next_screen();
     let running = state.engine.lock().unwrap().as_ref().is_some_and(|e| e.is_running());
     if running {
         std::thread::spawn(move || start_engine(&app, Mode::Sync));

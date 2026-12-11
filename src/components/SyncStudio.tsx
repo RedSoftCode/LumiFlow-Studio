@@ -49,7 +49,9 @@ interface SyncStudioProps {
   attachPreviewCanvas: (c: HTMLCanvasElement | null) => void;
   attachRingCanvas: (c: HTMLCanvasElement | null) => void;
   onOpenLumiSpace: () => void;
+  onOpenBridges?: () => void;
   desktopMode?: boolean;
+  desktopError?: { code: string; msg: string } | null;
   onForgetScreen?: () => void;
 }
 
@@ -78,7 +80,9 @@ export const SyncStudio: React.FC<SyncStudioProps> = ({
   attachPreviewCanvas,
   attachRingCanvas,
   onOpenLumiSpace,
+  onOpenBridges,
   desktopMode = false,
+  desktopError = null,
   onForgetScreen,
 }) => {
   const t = (k: string) => TRANSLATIONS[lang][k] || k;
@@ -166,6 +170,27 @@ export const SyncStudio: React.FC<SyncStudioProps> = ({
       {screenError && (
         <div className="m3-glass rounded-[20px] px-4 py-3 text-[13px] text-amber-700 dark:text-amber-300">
           {screenError}
+        </div>
+      )}
+
+      {desktopMode && desktopError && (
+        <div className="m3-glass rounded-[20px] px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 border border-rose-500/25">
+          <p className="text-[13px] text-rose-600 dark:text-rose-300">
+            {desktopError.code === 'no_ip'
+              ? lang === 'fr'
+                ? 'Aucune adresse IP configurée : renseigne l’adresse IP de ta lampe ou de ton pont dans « Ponts & LED » avant de lancer la synchro.'
+                : 'No IP address configured: enter your light or bridge IP in "Bridges & LED" before starting sync.'
+              : desktopError.msg}
+          </p>
+          {onOpenBridges && (
+            <button
+              type="button"
+              onClick={onOpenBridges}
+              className="px-3.5 py-1.5 rounded-full text-[12.5px] font-medium bg-[#356BF5] text-white hover:bg-[#2A5DE0] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              {lang === 'fr' ? 'Ouvrir Ponts & LED' : 'Open Bridges & LED'}
+            </button>
+          )}
         </div>
       )}
 

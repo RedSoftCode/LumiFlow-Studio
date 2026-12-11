@@ -1,6 +1,6 @@
 [package]
 name = "lumiflow-app"
-version = "2.0.2"
+version = "2.0.3"
 edition = "2021"
 description = "LumiFlow Studio: ambient screen lighting and LumiSpace multi-bridge studio"
 license = "MIT"
@@ -14,14 +14,16 @@ serde_json = "1"
 lumiflow-core = { path = "../../core" }
 ureq = { version = "2", default-features = false, features = ["tls"] }
 
-# Screen capture: Wayland (xdg-desktop-portal + PipeWire) on Linux through scap.
-# TODO Windows: scap 0.0.8 does not compile against current windows-capture releases, so the
-# Windows build has no capture yet (see src/capture.rs).
+# Screen capture: Wayland (xdg-desktop-portal + PipeWire) on Linux through scap/pipewire,
+# and native display capture on Windows through xcap.
 [target.'cfg(target_os = "linux")'.dependencies]
 scap = "=0.0.8"
 pipewire = { version = "0.8", optional = true }
 ashpd = { version = "0.9", optional = true }
 pollster = { version = "0.3", optional = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+xcap = "0.10"
 
 [features]
 default = ["pw-direct"]

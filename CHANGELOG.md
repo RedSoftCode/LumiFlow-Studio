@@ -3,6 +3,11 @@
 The desktop application and the board firmware maintain independent version numbers.
 Firmware history: [`firmware/CHANGELOG.md`](firmware/CHANGELOG.md).
 
+## 2.0.3
+
+- **Native Windows 10/11 screen capture**: implemented real-time display capture on Windows via `xcap` (supporting multi-monitor cycling via "Changer d’écran") so screen sync works natively for Govee LAN, WLED, ESP-NOW bridges, E1.31, and Art-Net on Windows.
+- **Clear sync error diagnostics**: added a persistent error banner in Synchro with a direct shortcut to "Ponts & LED" when an IP address or driver issue stops sync, and prevented empty desktop configs from inheriting Linux `/dev/ttyACM0` defaults.
+
 ## 2.0.2
 
 - **Windows 11 startup & window visibility fix**: open the main window visible by default (fixing a Windows 11 WebView2 race where starting hidden prevented the window from appearing) and ensure focus once the event loop starts.

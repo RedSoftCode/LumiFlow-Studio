@@ -72,6 +72,7 @@ export default function App() {
   const [rememberClose, setRememberClose] = useState<boolean>(false);
   const [desktopRingColors, setDesktopRingColors] = useState<Rgb[] | null>(null);
   const [desktopFps, setDesktopFps] = useState<number | null>(null);
+  const [desktopError, setDesktopError] = useState<{ code: string; msg: string } | null>(null);
 
   const desktopHydratedRef = useRef(false);
   const lastDesktopErrorRef = useRef<string>('');
@@ -168,11 +169,15 @@ export default function App() {
         if (typeof snap.fps === 'number') {
           setDesktopFps(snap.running ? snap.fps : 0);
         }
-        if (snap.state.v === 'error' && snap.state.msg && snap.state.msg !== lastDesktopErrorRef.current) {
-          lastDesktopErrorRef.current = snap.state.msg;
-          showToast(snap.state.msg);
+        if (snap.state.v === 'error' && snap.state.msg) {
+          setDesktopError({ code: snap.state.code || 'error', msg: snap.state.msg });
+          if (snap.state.msg !== lastDesktopErrorRef.current) {
+            lastDesktopErrorRef.current = snap.state.msg;
+            showToast(snap.state.msg);
+          }
         } else if (snap.state.v !== 'error') {
           lastDesktopErrorRef.current = '';
+          setDesktopError(null);
         }
       } catch {
         // Ignore transient poll errors
@@ -212,9 +217,11 @@ export default function App() {
     if (desktopMode) {
       if (running) {
         setRunning(false);
+        setDesktopError(null);
         void tauriBridge.stop().catch(() => {});
       } else {
         setRunning(true);
+        setDesktopError(null);
         void tauriBridge.start(toTauriMode(mode)).catch(() => {});
       }
       return;
@@ -551,7 +558,9 @@ export default function App() {
             attachPreviewCanvas={engine.attachPreviewCanvas}
             attachRingCanvas={engine.attachRingCanvas}
             onOpenLumiSpace={() => setActiveTab('lumispace')}
+            onOpenBridges={() => setActiveTab('bridges')}
             desktopMode={desktopMode}
+            desktopError={desktopError}
             onForgetScreen={handleForgetScreen}
           />
         )}
