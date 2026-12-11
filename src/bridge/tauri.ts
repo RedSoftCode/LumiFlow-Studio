@@ -258,4 +258,32 @@ export const tauriBridge = {
   appUpdateProgress: () => invoke<number>('app_update_progress'),
   appUpdateInstall: (url: string, size: number) =>
     invoke<void>('app_update_install', { url, size }),
+
+  debugGetLogs: (since?: number) =>
+    invoke<TauriDebugSnapshot>('debug_get_logs', { since: since ?? 0 }),
+  debugSetEnabled: (enabled: boolean) =>
+    invoke<void>('debug_set_enabled', { enabled }),
+  debugClear: () => invoke<void>('debug_clear'),
+  debugUsbProbe: () => invoke<Record<string, unknown>>('debug_usb_probe'),
 };
+
+export interface TauriDebugEntry {
+  id: number;
+  ts: string;
+  level: string;
+  cat: string;
+  msg: string;
+}
+
+export interface TauriDebugSnapshot {
+  enabled: boolean;
+  os: string;
+  arch: string;
+  version: string;
+  log_file: string;
+  config_path?: string;
+  bundled_fw?: string;
+  bundled_fw_bytes?: number;
+  last_id: number;
+  entries: TauriDebugEntry[];
+}

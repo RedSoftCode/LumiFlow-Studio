@@ -25,6 +25,8 @@ interface SettingsViewProps {
   activeAreaId: string;
   areas: EntertainmentArea[];
   lamps: LumiLamp[];
+  debugMode: boolean;
+  onToggleDebugMode: (on: boolean) => void;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -40,6 +42,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   activeAreaId,
   areas,
   lamps,
+  debugMode,
+  onToggleDebugMode,
 }) => {
   const t = (k: string) => TRANSLATIONS[lang][k] || k;
   const [downloaded, setDownloaded] = useState<'settings' | 'bridge' | null>(null);
@@ -270,6 +274,38 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 ))}
               </div>
             </div>
+
+            <div className="flex items-center justify-between gap-4 pt-2 border-t border-slate-900/8 dark:border-white/8">
+              <div>
+                <span className="text-[13.5px] text-slate-700 dark:text-slate-200 block">
+                  {lang === 'fr'
+                    ? 'Mode Debug (journal en direct)'
+                    : 'Debug Mode (live log)'}
+                </span>
+                <span className="text-[12px] text-slate-500 dark:text-slate-400">
+                  {lang === 'fr'
+                    ? 'Affiche les événements USB, capture DXGI et synchro en temps réel'
+                    : 'Shows real-time USB, screen capture, and sync diagnostics'}
+                </span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={debugMode}
+                onClick={() => onToggleDebugMode(!debugMode)}
+                className={`w-11 h-6 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 ${
+                  debugMode
+                    ? 'bg-[#356BF5]'
+                    : 'bg-slate-400/35 dark:bg-white/15'
+                }`}
+              >
+                <span
+                  className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                    debugMode ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
           </div>
 
           <div className="space-y-4 pt-3 border-t border-slate-900/8 dark:border-white/8">
@@ -321,7 +357,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     {t('about_title')}
                   </h2>
                   <span className="font-mono text-[12.5px] text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
-                    v2.0.4 · MIT
+                    v2.0.5 · MIT
                   </span>
                 </div>
                 <p className="mt-1 text-[13px] leading-relaxed text-slate-600 dark:text-slate-300">

@@ -32,6 +32,7 @@ import { SyncStudio } from './components/SyncStudio';
 import { LumiSpaceEditor } from './components/LumiSpaceEditor';
 import { BridgesHub } from './components/BridgesHub';
 import { SettingsView } from './components/SettingsView';
+import { DebugConsole } from './components/DebugConsole';
 
 const STORAGE_KEY = 'lumiflow_studio_v2_state';
 
@@ -39,6 +40,7 @@ interface PersistedState {
   lang: Lang;
   dark: boolean;
   glassBlur: number;
+  debugMode?: boolean;
   settings: LumiFlowSettings;
   bridges: BridgeDevice[];
   lamps: LumiLamp[];
@@ -64,6 +66,7 @@ export default function App() {
   const [lang, setLang] = useState<Lang>(initial.lang || 'fr');
   const [dark, setDark] = useState<boolean>(initial.dark ?? true);
   const [glassBlur, setGlassBlur] = useState<number>(initial.glassBlur ?? 30);
+  const [debugMode, setDebugMode] = useState<boolean>(Boolean(initial.debugMode));
 
   const [running, setRunning] = useState<boolean>(!desktopMode);
   const [mode, setMode] = useState<SyncMode>('sync');
@@ -109,11 +112,17 @@ export default function App() {
   }, [dark, glassBlur]);
 
   useEffect(() => {
+    if (!desktopMode) return;
+    void tauriBridge.debugSetEnabled(debugMode).catch(() => {});
+  }, [desktopMode, debugMode]);
+
+  useEffect(() => {
     try {
       const data: PersistedState = {
         lang,
         dark,
         glassBlur,
+        debugMode,
         settings,
         bridges,
         lamps,
@@ -124,7 +133,7 @@ export default function App() {
     } catch {
       // Storage unavailable
     }
-  }, [lang, dark, glassBlur, settings, bridges, lamps, areas, activeAreaId]);
+  }, [lang, dark, glassBlur, debugMode, settings, bridges, lamps, areas, activeAreaId]);
 
   // Hydrate and poll native Rust/Tauri state when running inside the desktop app
   useEffect(() => {
@@ -630,9 +639,21 @@ export default function App() {
             activeAreaId={activeAreaId}
             areas={areas}
             lamps={lamps}
+            debugMode={debugMode}
+            onToggleDebugMode={setDebugMode}
           />
         )}
       </main>
+
+      {debugMode && (
+        <DebugConsole
+          lang={lang}
+          settings={settings}
+          running={running}
+          desktopError={desktopError}
+          onClose={() => setDebugMode(false)}
+        />
+      )}
 
       {askCloseModal && (
         <div

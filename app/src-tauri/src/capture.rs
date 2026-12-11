@@ -58,7 +58,11 @@ impl FrameSource for AutoSource {
             Err(e) if e == crate::capture_pw::CANCELLED => return Err(e),
             Err(e) => e,
         };
-        eprintln!("lumiflow: direct PipeWire capture failed ({first}), trying scap");
+        crate::debug_log::push(
+            "WARN",
+            "CAP",
+            format!("direct PipeWire capture failed ({first}), trying scap"),
+        );
         let sampler = self.sampler.clone().ok_or("capture not configured")?;
         self.active = Box::new(imp::ScapSource::new());
         self.active.configure(self.fps, sampler);
@@ -122,33 +126,57 @@ mod imp {
         ready: mpsc::Sender<Result<(), String>>,
     ) {
         let timeout_ms = ((1000.0 / fps.clamp(1.0, 60.0)).round() as u32).clamp(16, 250);
+        crate::debug_log::push(
+            "INFO",
+            "CAP",
+            format!("DXGIManager::new(timeout_ms={timeout_ms}, fps={fps:.1})"),
+        );
         let mut manager = match DXGIManager::new(timeout_ms) {
             Ok(m) => m,
             Err(e) => {
-                let _ = ready.send(Err(format!("Windows DXGI capture failed to start: {e:?}")));
+                let msg = format!("Windows DXGI capture failed to start: {e:?}");
+                crate::debug_log::push("ERROR", "CAP", msg.as_str());
+                let _ = ready.send(Err(msg));
                 return;
             }
         };
 
         let idx = super::MONITOR_INDEX.load(Ordering::Relaxed);
         if idx > 0 {
+            crate::debug_log::push("INFO", "CAP", format!("DXGI selecting monitor index {idx}"));
             manager.set_capture_source_index(idx);
-            if manager.acquire_output_duplication().is_err() {
+            if let Err(e) = manager.acquire_output_duplication() {
+                crate::debug_log::push(
+                    "WARN",
+                    "CAP",
+                    format!("DXGI monitor {idx} unavailable ({e:?}), wrapping to monitor 0"),
+                );
                 super::MONITOR_INDEX.store(0, Ordering::Relaxed);
                 manager.set_capture_source_index(0);
             }
         }
 
+        crate::debug_log::push("INFO", "CAP", "DXGI capture started successfully");
         let _ = ready.send(Ok(()));
 
         let mut pacer = Pacer::new(fps);
         let mut colors = Vec::new();
         let mut consecutive_errors = 0u32;
+        let mut first_frame_logged = false;
+        let mut last_warn = Instant::now() - Duration::from_secs(10);
 
         while !quit.load(Ordering::SeqCst) {
             match manager.capture_frame_components() {
                 Ok((bytes, (w, h))) => {
                     consecutive_errors = 0;
+                    if !first_frame_logged && w > 0 && h > 0 {
+                        first_frame_logged = true;
+                        crate::debug_log::push(
+                            "INFO",
+                            "CAP",
+                            format!("DXGI first frame captured: {w}x{h} ({} bytes)", bytes.len()),
+                        );
+                    }
                     if w > 0 && h > 0 && pacer.due(Instant::now()) {
                         let v = FrameView::packed(&bytes, w, h, 4, [2, 1, 0]);
                         if sampler.sample(&v, &mut colors) {
@@ -160,14 +188,38 @@ mod imp {
                     consecutive_errors = 0;
                 }
                 Err(CaptureError::AccessLost | CaptureError::RefreshFailure) => {
+                    if last_warn.elapsed() >= Duration::from_secs(3) {
+                        last_warn = Instant::now();
+                        crate::debug_log::push(
+                            "WARN",
+                            "CAP",
+                            "DXGI AccessLost/RefreshFailure — reacquiring output duplication",
+                        );
+                    }
                     thread::sleep(Duration::from_millis(100));
                     let _ = manager.acquire_output_duplication();
                 }
                 Err(CaptureError::AccessDenied) => {
+                    if last_warn.elapsed() >= Duration::from_secs(3) {
+                        last_warn = Instant::now();
+                        crate::debug_log::push(
+                            "WARN",
+                            "CAP",
+                            "DXGI AccessDenied (UAC/lock screen/protected desktop)",
+                        );
+                    }
                     thread::sleep(Duration::from_millis(100));
                 }
                 Err(CaptureError::Fail(e)) => {
                     consecutive_errors += 1;
+                    if last_warn.elapsed() >= Duration::from_secs(2) || consecutive_errors == 1 {
+                        last_warn = Instant::now();
+                        crate::debug_log::push(
+                            "ERROR",
+                            "CAP",
+                            format!("DXGI Fail (#{consecutive_errors}): {e}"),
+                        );
+                    }
                     if consecutive_errors >= 15 {
                         mailbox.fail(format!("Windows screen capture failed: {e}"));
                         break;
@@ -176,6 +228,7 @@ mod imp {
                 }
             }
         }
+        crate::debug_log::push("INFO", "CAP", "DXGI capture thread stopped");
     }
 
     impl FrameSource for ScapSource {

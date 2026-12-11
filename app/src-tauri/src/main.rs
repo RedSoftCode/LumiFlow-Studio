@@ -6,6 +6,7 @@ mod capture;
 #[cfg(all(target_os = "linux", feature = "pw-direct"))]
 mod capture_pw;
 mod config;
+mod debug_log;
 mod desktop;
 
 use std::io::Write;
@@ -15,7 +16,7 @@ use std::sync::Mutex;
 
 use lumiflow_core::colors::to_hex;
 use lumiflow_core::settings::PRESETS;
-use lumiflow_core::tty::{PortInfo, Tty};
+use lumiflow_core::tty::{list_ports, PortInfo, Tty};
 use lumiflow_core::{flash, lamp};
 use lumiflow_core::{driver_infos, make_output, Engine, FrameSource, Mode, Settings};
 use serde_json::{json, Value};
@@ -26,6 +27,7 @@ use tauri::{AppHandle, Manager, RunEvent, State, WebviewWindowBuilder, WindowEve
 /// Appends startup or runtime errors to a temp log file so silent GUI failures on Windows remain
 /// diagnosable even with `windows_subsystem = "windows"`.
 fn log_startup_error(msg: &str) {
+    debug_log::push("ERROR", "APP", msg);
     let path = std::env::temp_dir().join("lumiflow-studio-error.log");
     if let Ok(mut f) = std::fs::OpenOptions::new()
         .create(true)
@@ -34,7 +36,6 @@ fn log_startup_error(msg: &str) {
     {
         let _ = writeln!(f, "[LumiFlow Studio v{}] {msg}", env!("CARGO_PKG_VERSION"));
     }
-    eprintln!("lumiflow: {msg}");
 }
 
 struct AppState {
@@ -42,6 +43,8 @@ struct AppState {
     engine: Mutex<Option<Engine>>,
     /// An error that happened before an engine existed (for example: no IP address)
     last_error: Mutex<Option<(String, String)>>,
+    /// Last engine state signature written to the debug log (deduplicates 250ms polls)
+    last_logged_engine: Mutex<String>,
     /// The window's close button was pressed and the page must ask what to do
     ask_close: AtomicBool,
     /// Whether the system tray icon initialized successfully
@@ -68,6 +71,7 @@ fn is_french(settings: &Settings) -> bool {
 fn stop_engine(state: &AppState) {
     let engine = state.engine.lock().unwrap().take(); // never hold the lock while joining
     if let Some(mut e) = engine {
+        debug_log::push("INFO", "SYNC", "Stopping engine");
         e.stop();
     }
 }
@@ -105,13 +109,31 @@ fn start_engine(app: &AppHandle, mode: Mode) {
     stop_engine(&state);
     *state.last_error.lock().unwrap() = None;
     let settings = state.settings.lock().unwrap().clone();
+    debug_log::push(
+        "INFO",
+        "SYNC",
+        format!(
+            "start_engine(mode={}, driver={}, ip='{}', bridge='{}', leds={}, layout={:?})",
+            mode.as_str(),
+            settings.driver,
+            settings.ip.trim(),
+            settings.bridge.trim(),
+            settings.leds,
+            settings.layout
+        ),
+    );
     if settings.ip.trim().is_empty() {
+        debug_log::push("ERROR", "SYNC", "Cannot start: settings.ip is empty (code=no_ip)");
         *state.last_error.lock().unwrap() = Some(("no_ip".into(), "No IP address set".into()));
         return;
     }
     let driver = match make_output(&settings.driver, settings.ip.trim(), &settings.bridge) {
-        Ok(d) => d,
+        Ok(d) => {
+            debug_log::push("INFO", "SYNC", format!("Output driver '{}' initialized", settings.driver));
+            d
+        }
         Err(e) => {
+            debug_log::push("ERROR", "SYNC", format!("make_output failed: {e}"));
             *state.last_error.lock().unwrap() = Some(("bad_driver".into(), e));
             return;
         }
@@ -182,6 +204,27 @@ fn get_state(state: State<'_, AppState>) -> Value {
     });
     let engine = match (snap, state.last_error.lock().unwrap().clone()) {
         (Some(s), _) => {
+            let sig = format!("{}|{}|{}|{}|{}", s.state, s.code, s.msg, s.backend, s.leds);
+            if let Ok(mut prev) = state.last_logged_engine.lock() {
+                if *prev != sig {
+                    *prev = sig;
+                    let level = if s.state == "error" {
+                        "ERROR"
+                    } else if s.code == "net_warning" {
+                        "WARN"
+                    } else {
+                        "INFO"
+                    };
+                    debug_log::push(
+                        level,
+                        "SYNC",
+                        format!(
+                            "Engine state={} code={} backend='{}' leds={} msg='{}'",
+                            s.state, s.code, s.backend, s.leds, s.msg
+                        ),
+                    );
+                }
+            }
             json!({"v": s.state, "code": s.code, "msg": s.msg, "mode": s.mode, "leds": s.leds})
         }
         (None, Some((code, msg))) => {
@@ -221,6 +264,16 @@ fn save_settings(app: AppHandle, state: State<'_, AppState>, settings: Value) {
     let login = s.login;
     config::apply_json(&mut s, &settings);
     config::save(&state.config_path, &s);
+    if debug_log::is_enabled() {
+        debug_log::push(
+            "INFO",
+            "CFG",
+            format!(
+                "save_settings: driver={} ip='{}' bridge='{}' leds={} lang={} login={} close={}",
+                s.driver, s.ip, s.bridge, s.leds, s.lang, s.login, s.close_action
+            ),
+        );
+    }
     let login = (login != s.login).then_some(s.login);
     drop(s);
     if let Some(on) = login {
@@ -329,9 +382,39 @@ fn board_json(port: &PortInfo, board: &lamp::Board) -> Value {
 #[tauri::command(async)]
 fn lamp_scan(state: State<'_, AppState>) -> Value {
     if serial_busy(&state) {
+        debug_log::push("INFO", "USB", "lamp_scan skipped: serial port busy with active sync");
         return json!({"busy": true});
     }
-    let boards: Vec<Value> = lamp::scan().iter().map(|(p, b)| board_json(p, b)).collect();
+    let raw_ports = list_ports();
+    debug_log::push(
+        "INFO",
+        "USB",
+        format!(
+            "lamp_scan: {} serial port(s) found, bundled_fw='{}' ({} bytes)",
+            raw_ports.len(),
+            LAMP_FW_VERSION,
+            LAMP_IMAGE.len()
+        ),
+    );
+    for p in &raw_ports {
+        let usb_str = match p.usb {
+            Some((v, pid)) => format!("0x{v:04x}:0x{pid:04x}"),
+            None => "none".to_string(),
+        };
+        debug_log::push("INFO", "USB", format!("  port={} usb={usb_str}", p.path));
+    }
+    let found = lamp::scan();
+    for (p, b) in &found {
+        let desc = match b {
+            lamp::Board::Lamp(i) => {
+                format!("Lamp(fw={}, board={}, leds={}, wifi={}, ip='{}')", i.fw, i.board, i.leds, i.wifi, i.ip)
+            }
+            lamp::Board::Loader => "Loader(ESP32-S2 ROM bootloader)".to_string(),
+            lamp::Board::Other => "Other(Espressif board did not answer hello)".to_string(),
+        };
+        debug_log::push("INFO", "USB", format!("  identified {} => {desc}", p.path));
+    }
+    let boards: Vec<Value> = found.iter().map(|(p, b)| board_json(p, b)).collect();
     let bundled = if LAMP_IMAGE.is_empty() { Value::Null } else { json!(LAMP_FW_VERSION) };
     json!({"busy": false, "boards": boards, "bundled": bundled})
 }
@@ -530,6 +613,96 @@ fn app_update_install(app: AppHandle, url: String, size: u64) -> Result<(), Stri
     Ok(())
 }
 
+// ------------------------------------------------------------------ live debug diagnostics
+
+#[tauri::command]
+fn debug_get_logs(state: State<'_, AppState>, since: Option<u64>) -> Value {
+    let mut snap = debug_log::snapshot(since.unwrap_or(0));
+    if let Some(obj) = snap.as_object_mut() {
+        obj.insert(
+            "config_path".to_string(),
+            json!(state.config_path.to_string_lossy()),
+        );
+        obj.insert("bundled_fw_bytes".to_string(), json!(LAMP_IMAGE.len()));
+        obj.insert("bundled_fw".to_string(), json!(LAMP_FW_VERSION));
+    }
+    snap
+}
+
+#[tauri::command]
+fn debug_set_enabled(enabled: bool) {
+    debug_log::set_enabled(enabled);
+}
+
+#[tauri::command]
+fn debug_clear() {
+    debug_log::clear();
+}
+
+/// Verbose USB diagnostic probe: dumps every serial port visible to the OS (VID/PID) and
+/// reports exact open / hello results for Espressif devices.
+#[tauri::command(async)]
+fn debug_usb_probe(state: State<'_, AppState>) -> Value {
+    let busy = serial_busy(&state);
+    let ports = list_ports();
+    debug_log::push(
+        "INFO",
+        "USB",
+        format!(
+            "=== USB PROBE: {} port(s), serial_busy={}, bundled_fw='{}' ({} bytes) ===",
+            ports.len(),
+            busy,
+            LAMP_FW_VERSION,
+            LAMP_IMAGE.len()
+        ),
+    );
+    if ports.is_empty() {
+        debug_log::push(
+            "WARN",
+            "USB",
+            "Aucun port série détecté par l'OS (vérifier câble USB data, pilote CH340/CP210x/CDC ou Gestionnaire de périphériques).",
+        );
+    }
+    let mut report = Vec::new();
+    for p in &ports {
+        let usb_str = match p.usb {
+            Some((v, pid)) => format!("0x{v:04x}:0x{pid:04x}"),
+            None => "none".to_string(),
+        };
+        let status = if busy {
+            "skipped (sync active on serial)".to_string()
+        } else {
+            match p.usb {
+                Some((lamp::USB_ESPRESSIF, lamp::USB_S2_LOADER)) => {
+                    "ESP32-S2 ROM bootloader ready".to_string()
+                }
+                Some((lamp::USB_ESPRESSIF, _)) => match Tty::open(&p.path) {
+                    Ok(mut tty) => match lamp::hello(&mut tty) {
+                        Ok(info) => format!(
+                            "LumiFlow lamp OK: fw={} board={} leds={} wifi={} ip='{}'",
+                            info.fw, info.board, info.leds, info.wifi, info.ip
+                        ),
+                        Err(e) => format!("Tty::open OK, lamp::hello ERR: {e}"),
+                    },
+                    Err(e) => format!("Tty::open ERR: {e}"),
+                },
+                Some((v, pid)) => {
+                    format!("non-Espressif USB device (VID=0x{v:04x} PID=0x{pid:04x}) — ignored by lamp::scan")
+                }
+                None => "non-USB or driver did not expose VID/PID — ignored by lamp::scan".to_string(),
+            }
+        };
+        debug_log::push("INFO", "USB", format!("  {} [usb={usb_str}] -> {status}", p.path));
+        report.push(json!({"port": p.path, "usb": usb_str, "status": status}));
+    }
+    json!({
+        "busy": busy,
+        "bundled_fw": LAMP_FW_VERSION,
+        "bundled_fw_bytes": LAMP_IMAGE.len(),
+        "ports": report,
+    })
+}
+
 // ------------------------------------------------------------------ app
 
 fn setup_tray(app: &tauri::App, fr: bool) -> tauri::Result<()> {
@@ -642,7 +815,11 @@ fn main() {
             lamp_network_progress,
             app_update_check,
             app_update_progress,
-            app_update_install
+            app_update_install,
+            debug_get_logs,
+            debug_set_enabled,
+            debug_clear,
+            debug_usb_probe
         ])
         .setup(|app| {
             let dir = app
@@ -654,12 +831,30 @@ fn main() {
             let fr = is_french(&settings);
             let autostart = settings.autostart && !settings.ip.is_empty();
             let login = settings.login;
+            debug_log::push(
+                "INFO",
+                "APP",
+                format!(
+                    "Startup v{} on {}/{} | config={} | driver={} ip='{}' bridge='{}' leds={} | bundled_fw='{}' ({} bytes)",
+                    env!("CARGO_PKG_VERSION"),
+                    std::env::consts::OS,
+                    std::env::consts::ARCH,
+                    config_path.display(),
+                    settings.driver,
+                    settings.ip,
+                    settings.bridge,
+                    settings.leds,
+                    LAMP_FW_VERSION,
+                    LAMP_IMAGE.len()
+                ),
+            );
             #[cfg(all(target_os = "linux", feature = "pw-direct"))]
             capture_pw::set_token_file(dir.join("screen-token"));
             app.manage(AppState {
                 settings: Mutex::new(settings),
                 engine: Mutex::new(None),
                 last_error: Mutex::new(None),
+                last_logged_engine: Mutex::new(String::new()),
                 ask_close: AtomicBool::new(false),
                 has_tray: AtomicBool::new(false),
                 config_path,

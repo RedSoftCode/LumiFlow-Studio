@@ -3,6 +3,10 @@
 The desktop application and the board firmware maintain independent version numbers.
 Firmware history: [`firmware/CHANGELOG.md`](firmware/CHANGELOG.md).
 
+## 2.0.5
+
+- **Live Debug Mode (Journal en direct)**: added a toggleable real-time diagnostic console in Settings (off by default) that streams live Rust backend logs for startup config, USB/COM port enumeration (raw VID/PID + open/hello results), Windows DXGI screen capture, sync engine state changes, and updates — with 1-click **Diagnostiquer USB**, **Copier tout**, and automatic disk logging to `%TEMP%\lumiflow-studio-debug.log`.
+
 ## 2.0.4
 
 - **Complete Windows 11 ↔ Linux parity**: bundled the ESP32-S2 Mini board firmware directly inside the Windows build as well as Linux, so 1-click USB ROM bootloader flashing and board updates work natively on Windows 11.

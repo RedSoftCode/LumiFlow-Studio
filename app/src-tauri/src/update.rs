@@ -63,17 +63,34 @@ fn read_release(r: &Value) -> Value {
 /// Asks GitHub for the latest published version.
 pub fn check() -> Result<Value, String> {
     let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
+    crate::debug_log::push("INFO", "UPD", format!("Checking updates at {url} (current v{CURRENT})"));
     let resp = agent()
         .get(&url)
         .set("Accept", "application/vnd.github+json")
         .call()
-        .map_err(|e| match e {
-            ureq::Error::Status(404, _) => "no published version yet".to_string(),
-            e => format!("GitHub is not reachable: {e}"),
+        .map_err(|e| {
+            let msg = match e {
+                ureq::Error::Status(404, _) => "no published version yet".to_string(),
+                e => format!("GitHub is not reachable: {e}"),
+            };
+            crate::debug_log::push("WARN", "UPD", msg.as_str());
+            msg
         })?;
     let text = resp.into_string().map_err(|e| e.to_string())?;
     let body: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-    Ok(read_release(&body))
+    let res = read_release(&body);
+    crate::debug_log::push(
+        "INFO",
+        "UPD",
+        format!(
+            "Latest={} available={} can_install={} asset={}",
+            res["latest"].as_str().unwrap_or(""),
+            res["available"].as_bool().unwrap_or(false),
+            res["can_install"].as_bool().unwrap_or(false),
+            res["asset"]["name"].as_str().unwrap_or("none")
+        ),
+    );
+    Ok(res)
 }
 
 /// Downloads `url` into `path`, reporting progress in [`PROGRESS`].
@@ -139,12 +156,25 @@ pub fn install(url: &str, size: u64) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
         let path = std::env::temp_dir().join("Lumiflow-update-setup.exe");
+        crate::debug_log::push(
+            "INFO",
+            "UPD",
+            format!("Downloading Windows update ({size} bytes) to {}", path.display()),
+        );
         download(url, size, &path)?;
+        crate::debug_log::push(
+            "INFO",
+            "UPD",
+            format!("Spawning installer: {} /P /UPDATE /R", path.display()),
+        );
         // passive progress bar, update mode, and automatic relaunch after replacing the binary
         std::process::Command::new(&path)
             .args(["/P", "/UPDATE", "/R"])
             .spawn()
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| {
+                crate::debug_log::push("ERROR", "UPD", format!("Failed to spawn installer: {e}"));
+                e.to_string()
+            })?;
         Ok(())
     }
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
