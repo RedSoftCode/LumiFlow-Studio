@@ -3,6 +3,12 @@
 The desktop application and the board firmware maintain independent version numbers.
 Firmware history: [`firmware/CHANGELOG.md`](firmware/CHANGELOG.md).
 
+## 2.0.2
+
+- **Windows 11 startup & window visibility fix**: open the main window visible by default (fixing a Windows 11 WebView2 race where starting hidden prevented the window from appearing) and ensure focus once the event loop starts.
+- **Resilient system tray initialization**: tray icon setup is now non-fatal so a Windows notification-area error never blocks application launch; close behavior adapts cleanly when the tray is unavailable.
+- **Startup diagnostics**: added automatic error and panic logging to `%TEMP%\lumiflow-studio-error.log` for troubleshooting silent desktop launch issues.
+
 ## 2.0.1
 
 - **WebKitGTK Linux rendering fix**: replaced unsupported Canvas `ctx.filter` blur with radial-gradient light blooms around the screen preview so the LED ring and ambient halo render smoothly with aligned corners on Linux AppImage.

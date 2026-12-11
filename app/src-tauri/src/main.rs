@@ -8,6 +8,7 @@ mod capture_pw;
 mod config;
 mod desktop;
 
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
@@ -22,6 +23,20 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, RunEvent, State, WebviewWindowBuilder, WindowEvent, Wry};
 
+/// Appends startup or runtime errors to a temp log file so silent GUI failures on Windows remain
+/// diagnosable even with `windows_subsystem = "windows"`.
+fn log_startup_error(msg: &str) {
+    let path = std::env::temp_dir().join("lumiflow-studio-error.log");
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+    {
+        let _ = writeln!(f, "[LumiFlow Studio v{}] {msg}", env!("CARGO_PKG_VERSION"));
+    }
+    eprintln!("lumiflow: {msg}");
+}
+
 struct AppState {
     settings: Mutex<Settings>,
     engine: Mutex<Option<Engine>>,
@@ -29,6 +44,8 @@ struct AppState {
     last_error: Mutex<Option<(String, String)>>,
     /// The window's close button was pressed and the page must ask what to do
     ask_close: AtomicBool,
+    /// Whether the system tray icon initialized successfully
+    has_tray: AtomicBool,
     config_path: PathBuf,
 }
 
@@ -119,10 +136,11 @@ fn show_main(app: &AppHandle) {
         };
         match WebviewWindowBuilder::from_config(&app, &cfg).and_then(|b| b.build()) {
             Ok(w) => {
-                let _ = w.show(); // the window is declared hidden (see `--hidden` in `main`)
+                let _ = w.show();
+                let _ = w.unminimize();
                 let _ = w.set_focus();
             }
-            Err(e) => eprintln!("lumiflow: cannot open the window: {e}"),
+            Err(e) => log_startup_error(&format!("cannot open the window: {e}")),
         }
     });
 }
@@ -181,7 +199,8 @@ fn get_state(state: State<'_, AppState>) -> Value {
         "state": engine, "colors": colors, "fps": fps, "running": running,
         "settings": config::to_json(&state.settings.lock().unwrap()),
         "presets": presets, "drivers": drivers, "version": env!("CARGO_PKG_VERSION"), "backend": backend,
-        "ask_close": state.ask_close.load(Ordering::SeqCst), "tray": true,
+        "ask_close": state.ask_close.load(Ordering::SeqCst),
+        "tray": state.has_tray.load(Ordering::Relaxed),
         "screen_saved": screen_saved(),
     })
 }
@@ -501,8 +520,96 @@ fn app_update_install(app: AppHandle, url: String, size: u64) -> Result<(), Stri
 
 // ------------------------------------------------------------------ app
 
+fn setup_tray(app: &tauri::App, fr: bool) -> tauri::Result<()> {
+    let open = MenuItem::with_id(
+        app,
+        "open",
+        if fr {
+            "Ouvrir LumiFlow Studio"
+        } else {
+            "Open LumiFlow Studio"
+        },
+        true,
+        None::<&str>,
+    )?;
+    let toggle = MenuItem::with_id(
+        app,
+        "toggle",
+        if fr {
+            "Démarrer la synchro"
+        } else {
+            "Start sync"
+        },
+        true,
+        None::<&str>,
+    )?;
+    let quit_item = MenuItem::with_id(
+        app,
+        "quit",
+        if fr { "Quitter" } else { "Quit" },
+        true,
+        None::<&str>,
+    )?;
+    let menu = Menu::with_items(
+        app,
+        &[
+            &open,
+            &toggle,
+            &PredefinedMenuItem::separator(app)?,
+            &quit_item,
+        ],
+    )?;
+    let mut tray = TrayIconBuilder::with_id("main")
+        .tooltip("LumiFlow Studio")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "open" => show_main(app),
+            "toggle" => {
+                let running = app
+                    .state::<AppState>()
+                    .engine
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .map_or(false, |e| e.is_running());
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    if running {
+                        stop_engine(&app.state::<AppState>());
+                        refresh_tray(&app);
+                    } else {
+                        start_engine(&app, Mode::Sync);
+                    }
+                });
+            }
+            "quit" => quit(app),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_main(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    app.manage(TrayItems { toggle });
+    Ok(())
+}
+
 fn main() {
-    tauri::Builder::default()
+    std::panic::set_hook(Box::new(|info| {
+        log_startup_error(&format!("panic: {info}"));
+    }));
+
+    let app = match tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             get_state,
             save_settings,
@@ -522,7 +629,10 @@ fn main() {
             app_update_install
         ])
         .setup(|app| {
-            let dir = app.path().app_config_dir()?;
+            let dir = app
+                .path()
+                .app_config_dir()
+                .unwrap_or_else(|_| std::env::temp_dir().join("lumiflow-studio"));
             let config_path = dir.join("config.json");
             let settings = config::load(&config_path);
             let fr = is_french(&settings);
@@ -535,103 +645,49 @@ fn main() {
                 engine: Mutex::new(None),
                 last_error: Mutex::new(None),
                 ask_close: AtomicBool::new(false),
+                has_tray: AtomicBool::new(false),
                 config_path,
             });
 
-            // Tray icon: keeps Lumiflow reachable when the window is hidden
-            let open = MenuItem::with_id(
-                app,
-                "open",
-                if fr {
-                    "Ouvrir LumiFlow Studio"
-                } else {
-                    "Open LumiFlow Studio"
-                },
-                true,
-                None::<&str>,
-            )?;
-            let toggle = MenuItem::with_id(
-                app,
-                "toggle",
-                if fr {
-                    "Démarrer la synchro"
-                } else {
-                    "Start sync"
-                },
-                true,
-                None::<&str>,
-            )?;
-            let quit_item = MenuItem::with_id(
-                app,
-                "quit",
-                if fr { "Quitter" } else { "Quit" },
-                true,
-                None::<&str>,
-            )?;
-            let menu = Menu::with_items(
-                app,
-                &[
-                    &open,
-                    &toggle,
-                    &PredefinedMenuItem::separator(app)?,
-                    &quit_item,
-                ],
-            )?;
-            app.manage(TrayItems { toggle });
-            let mut tray = TrayIconBuilder::with_id("main")
-                .tooltip("LumiFlow Studio")
-                .menu(&menu)
-                .show_menu_on_left_click(false)
-                .on_menu_event(|app, event| match event.id.as_ref() {
-                    "open" => show_main(app),
-                    "toggle" => {
-                        let running = app
-                            .state::<AppState>()
-                            .engine
-                            .lock()
-                            .unwrap()
-                            .as_ref()
-                            .map_or(false, |e| e.is_running());
-                        let app = app.clone();
-                        std::thread::spawn(move || {
-                            if running {
-                                stop_engine(&app.state::<AppState>());
-                                refresh_tray(&app);
-                            } else {
-                                start_engine(&app, Mode::Sync);
-                            }
-                        });
-                    }
-                    "quit" => quit(app),
-                    _ => {}
-                })
-                .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
-                        ..
-                    } = event
-                    {
-                        show_main(tray.app_handle());
-                    }
-                });
-            if let Some(icon) = app.default_window_icon() {
-                tray = tray.icon(icon.clone());
-            }
-            tray.build(app)?;
+            // Tray icon: keeps Lumiflow reachable when the window is hidden. Non-fatal so a
+            // notification-area failure on Windows never prevents the main window from opening.
+            let has_tray = match setup_tray(app, fr) {
+                Ok(()) => true,
+                Err(e) => {
+                    log_startup_error(&format!(
+                        "tray setup failed (continuing without tray): {e}"
+                    ));
+                    false
+                }
+            };
+            app.state::<AppState>()
+                .has_tray
+                .store(has_tray, Ordering::Relaxed);
 
             // Applications menu (AppImage), and the login entry kept pointing at this copy
             desktop::install_menu_entry(app.handle());
             if login {
                 desktop::set_login(app.handle(), true);
             }
-            // The window is declared hidden so that a start at login shows nothing: open it
-            // unless started that way (then close it for real, as "hide to the tray" does).
-            if desktop::hidden_start() {
+
+            // If launched with `--hidden` (session login) and the tray is available, close the
+            // window into the tray; otherwise make sure the main window is visible and focused.
+            if desktop::hidden_start() && has_tray {
                 close_to_tray(app.handle());
-            } else if let Some(w) = app.get_webview_window("main") {
-                let _ = w.show();
-                let _ = w.set_focus();
+            } else {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.show();
+                    let _ = w.unminimize();
+                    let _ = w.set_focus();
+                }
+                let handle = app.handle().clone();
+                let _ = app.handle().run_on_main_thread(move || {
+                    if let Some(w) = handle.get_webview_window("main") {
+                        let _ = w.show();
+                        let _ = w.unminimize();
+                        let _ = w.set_focus();
+                    }
+                });
             }
 
             if autostart {
@@ -641,9 +697,14 @@ fn main() {
         })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
+                let state = window.state::<AppState>();
+                if !state.has_tray.load(Ordering::Relaxed) {
+                    api.prevent_close();
+                    quit(window.app_handle());
+                    return;
+                }
                 // The close button sends Lumiflow to the tray or quits, as chosen by the user
                 // (like Discord)
-                let state = window.state::<AppState>();
                 let action = state.settings.lock().unwrap().close_action.clone();
                 match action.as_str() {
                     "quit" => {
@@ -659,15 +720,27 @@ fn main() {
             }
         })
         .build(tauri::generate_context!())
-        .expect("error while starting Lumiflow")
-        .run(|_app, event| {
-            // Closing the last window is not quitting: Lumiflow lives on in the tray. Real exits
-            // (`app.exit`, the tray's Quit) carry an exit code and go through.
-            if let RunEvent::ExitRequested {
-                code: None, api, ..
-            } = event
-            {
+    {
+        Ok(app) => app,
+        Err(e) => {
+            log_startup_error(&format!("failed to initialize LumiFlow Studio: {e}"));
+            return;
+        }
+    };
+
+    app.run(|app, event| {
+        // Closing the last window is not quitting when the tray is active: Lumiflow lives on in
+        // the tray. Real exits (`app.exit`, the tray's Quit) carry an exit code and go through.
+        if let RunEvent::ExitRequested {
+            code: None, api, ..
+        } = event
+        {
+            let keep_in_tray = app
+                .try_state::<AppState>()
+                .is_some_and(|s| s.has_tray.load(Ordering::Relaxed));
+            if keep_in_tray {
                 api.prevent_exit();
             }
-        });
+        }
+    });
 }
