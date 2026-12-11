@@ -3,6 +3,13 @@
 The desktop application and the board firmware maintain independent version numbers.
 Firmware history: [`firmware/CHANGELOG.md`](firmware/CHANGELOG.md).
 
+## 2.0.7
+
+- **Windows DXGI purple flicker fix**: switched Windows screen capture to `capture_frame_components_with_metadata()` to skip pointer-only DXGI updates (`last_present_time == 0`) that returned stale/corrupted violet frames on mouse movement (especially with Windows 11 HDR/MPO), and respected padded row strides.
+- **Guided "Add a device" pairing wizard & per-device cards**: added a 3-step setup flow (Connection type → Device type → Tailored pairing & COM/IP setup with built-in USB firmware install/update), plus a connected devices card list allowing direct firmware updates and quick settings per device.
+- **Full-screen & large-window responsive layout**: removed restrictive fixed width caps and expanded Synchro, Espaces, and Matériel to scale cleanly across 1080p, 1440p, and 4K maximized windows.
+- **LED ring preview accuracy**: fixed manual LED layout preview truncation above 120 LEDs so strips like 207 LEDs display all 4 sides accurately.
+
 ## 2.0.6
 
 - **Renamed & redesigned "Matériel" (Hardware) page**: replaced technical multi-bridge jargon with a clear, beginner-friendly step-by-step layout (1. Lighting connection, 2. Strip layout around the screen, 3. USB LumiFlow board detection & update, plus collapsible Advanced options).

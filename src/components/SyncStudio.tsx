@@ -139,7 +139,7 @@ export const SyncStudio: React.FC<SyncStudioProps> = ({
   }
 
   return (
-    <div className="space-y-6 pb-20 lg:pb-6">
+    <div className="flex-1 flex flex-col gap-6 pb-20 lg:pb-2">
       {/* Clean Contextual Header */}
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
@@ -232,8 +232,8 @@ export const SyncStudio: React.FC<SyncStudioProps> = ({
       )}
 
       {/* Main Split Workspace */}
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_350px] gap-6 items-stretch">
-        <section className="m3-glass rounded-[28px] p-5 sm:p-6 flex flex-col justify-between relative overflow-hidden min-h-[440px] lg:min-h-[520px]">
+      <div className="flex-1 grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] 2xl:grid-cols-[minmax(0,1fr)_410px] gap-6 items-stretch">
+        <section className="m3-glass rounded-[28px] p-5 sm:p-6 xl:p-7 flex flex-col justify-between relative overflow-hidden min-h-[460px] h-full">
           {/* Top bar inside stage: only show if browser preview OR user has placed lamps */}
           {(!desktopMode || areaLamps.length > 0) && (
             <div className="flex flex-wrap items-center justify-between gap-3 relative z-10">
@@ -280,8 +280,8 @@ export const SyncStudio: React.FC<SyncStudioProps> = ({
             </div>
           )}
 
-          <div className="relative flex-1 flex items-center justify-center my-4">
-            <div className="relative w-full max-w-[740px] aspect-[1000/628]">
+          <div className="relative flex-1 flex items-center justify-center my-4 min-h-0">
+            <div className="relative w-full max-w-[min(100%,calc((100vh-280px)*1.592))] aspect-[1000/628]">
               {areaLamps.map((lamp) => {
                 const segs = lampColors[lamp.uid] || [[50, 70, 120]];
                 const primary = segs[Math.floor(segs.length / 2)] || [60, 90, 180];
@@ -423,7 +423,7 @@ export const SyncStudio: React.FC<SyncStudioProps> = ({
         </section>
 
         {/* Right Control Dock */}
-        <aside className="m3-glass rounded-[28px] p-6 flex flex-col gap-6">
+        <aside className="m3-glass rounded-[28px] p-6 xl:p-7 flex flex-col gap-6 h-full">
           {/* Show space switcher only if user created multiple spaces */}
           {areas.length > 1 && (
             <div className="space-y-2">

@@ -108,6 +108,9 @@ fn start_engine(app: &AppHandle, mode: Mode) {
     let state = app.state::<AppState>();
     stop_engine(&state);
     *state.last_error.lock().unwrap() = None;
+    if let Ok(mut prev) = state.last_logged_engine.lock() {
+        prev.clear();
+    }
     let settings = state.settings.lock().unwrap().clone();
     debug_log::push(
         "INFO",

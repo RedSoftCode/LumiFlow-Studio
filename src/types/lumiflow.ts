@@ -14,6 +14,8 @@ export type SceneSourceId = 'aurora' | 'cinema' | 'gaming' | 'fireplace' | 'scre
 
 export type LampFormFactor = 'strip' | 'gradient-bar' | 'bulb' | 'floor-lamp' | 'ceiling';
 
+export type DeviceCategory = 'strip' | 'bridge' | 'gradient-bar' | 'bulb' | 'floor-lamp' | 'ceiling';
+
 export interface DriverMeta {
   id: DriverId;
   label: string;
@@ -30,12 +32,14 @@ export interface BridgeDevice {
   id: string;
   name: string;
   protocol: DriverId;
+  deviceType?: DeviceCategory;
   ip: string;
   port: number;
   online: boolean;
   channel?: number;
   fw: string;
   board: string;
+  leds?: number;
   mqttConnected: boolean;
   pairingUntil?: number | null;
   lampCount: number;

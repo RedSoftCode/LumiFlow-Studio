@@ -163,22 +163,60 @@ mod imp {
         let mut colors = Vec::new();
         let mut consecutive_errors = 0u32;
         let mut first_frame_logged = false;
+        let mut skipped_pointer_frames = 0u64;
         let mut last_warn = Instant::now() - Duration::from_secs(10);
 
         while !quit.load(Ordering::SeqCst) {
-            match manager.capture_frame_components() {
-                Ok((bytes, (w, h))) => {
+            match manager.capture_frame_components_with_metadata() {
+                Ok((bytes, (w, h), meta)) => {
                     consecutive_errors = 0;
-                    if !first_frame_logged && w > 0 && h > 0 {
+                    if w == 0 || h == 0 || bytes.len() < w * h * 4 {
+                        continue;
+                    }
+                    // DXGI Desktop Duplication sets last_present_time == 0 when only the
+                    // hardware mouse cursor changed (no desktop surface update). Reading the
+                    // staging buffer on pointer-only wakeups — especially on Windows 11 with
+                    // HDR/MPO — can return stale or corrupted (purple/magenta) frames.
+                    if meta.last_present_time == 0
+                        && (first_frame_logged
+                            || (meta.dirty_rects.is_empty() && meta.move_rects.is_empty()))
+                    {
+                        skipped_pointer_frames += 1;
+                        if skipped_pointer_frames == 1 {
+                            crate::debug_log::push(
+                                "INFO",
+                                "CAP",
+                                "DXGI skipping pointer-only update (last_present_time=0)",
+                            );
+                        }
+                        continue;
+                    }
+                    let stride = if bytes.len() % h == 0 && bytes.len() / h >= w * 4 {
+                        bytes.len() / h
+                    } else {
+                        w * 4
+                    };
+                    if !first_frame_logged {
                         first_frame_logged = true;
                         crate::debug_log::push(
                             "INFO",
                             "CAP",
-                            format!("DXGI first frame captured: {w}x{h} ({} bytes)", bytes.len()),
+                            format!(
+                                "DXGI first frame captured: {w}x{h} ({} bytes, stride={stride}, present={})",
+                                bytes.len(),
+                                meta.last_present_time
+                            ),
                         );
                     }
-                    if w > 0 && h > 0 && pacer.due(Instant::now()) {
-                        let v = FrameView::packed(&bytes, w, h, 4, [2, 1, 0]);
+                    if pacer.due(Instant::now()) {
+                        let v = FrameView {
+                            data: &bytes,
+                            width: w,
+                            height: h,
+                            stride,
+                            bpp: 4,
+                            rgb: [2, 1, 0],
+                        };
                         if sampler.sample(&v, &mut colors) {
                             mailbox.post(&mut colors);
                         }

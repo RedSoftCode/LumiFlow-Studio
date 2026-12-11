@@ -180,32 +180,36 @@ function paintRingCanvas(
   const leftSpan = SH - INSET * 2;
   for (let j = 0; j < nl; j++) {
     const seg = leftSpan / Math.max(1, nl);
-    const h = Math.max(4, seg - 3);
-    const y = Y0 + SH - INSET - (j + 1) * seg + 1.5;
+    const pad = seg > 7 ? 2.5 : 1;
+    const h = Math.max(2, seg - pad);
+    const y = Y0 + SH - INSET - (j + 1) * seg + pad * 0.5;
     rects.push([X0 - GAP - THICK, y, THICK, h, ring[idx++] || [28, 36, 56]]);
   }
   // Top edge (left -> right)
   const topSpan = SW - INSET * 2;
   for (let j = 0; j < nt; j++) {
     const seg = topSpan / Math.max(1, nt);
-    const w = Math.max(4, seg - 3);
-    const x = X0 + INSET + j * seg + 1.5;
+    const pad = seg > 7 ? 2.5 : 1;
+    const w = Math.max(2, seg - pad);
+    const x = X0 + INSET + j * seg + pad * 0.5;
     rects.push([x, Y0 - GAP - THICK, w, THICK, ring[idx++] || [28, 36, 56]]);
   }
   // Right edge (top -> bottom)
   const rightSpan = SH - INSET * 2;
   for (let j = 0; j < nr; j++) {
     const seg = rightSpan / Math.max(1, nr);
-    const h = Math.max(4, seg - 3);
-    const y = Y0 + INSET + j * seg + 1.5;
+    const pad = seg > 7 ? 2.5 : 1;
+    const h = Math.max(2, seg - pad);
+    const y = Y0 + INSET + j * seg + pad * 0.5;
     rects.push([X0 + SW + GAP, y, THICK, h, ring[idx++] || [28, 36, 56]]);
   }
   // Bottom edge (right -> left)
   const bottomSpan = SW - INSET * 2;
   for (let j = 0; j < nb; j++) {
     const seg = bottomSpan / Math.max(1, nb);
-    const w = Math.max(4, seg - 3);
-    const x = X0 + SW - INSET - (j + 1) * seg + 1.5;
+    const pad = seg > 7 ? 2.5 : 1;
+    const w = Math.max(2, seg - pad);
+    const x = X0 + SW - INSET - (j + 1) * seg + pad * 0.5;
     rects.push([x, Y0 + SH + GAP, w, THICK, ring[idx++] || [28, 36, 56]]);
   }
 
@@ -274,13 +278,16 @@ export function useLumiFlowEngine(
   desktopRingColors?: Rgb[] | null,
   desktopFps?: number | null
 ): EngineOutput {
-  const effectiveLayout: [number, number, number, number] = useMemo(
-    () =>
-      settings.layoutMode === 'auto'
-        ? scaleLayout([3, 5, 3, 4], Math.min(settings.leds, 120))
-        : fitLayout(settings.layout, Math.min(settings.leds, 120)),
-    [settings.layoutMode, settings.leds, settings.layout]
-  );
+  const effectiveLayout: [number, number, number, number] = useMemo(() => {
+    const total = Math.max(1, Math.min(settings.leds, 1000));
+    if (settings.layoutMode === 'manual') {
+      const fitted = fitLayout(settings.layout, total);
+      if (fitted[0] + fitted[1] + fitted[2] + fitted[3] > 0) {
+        return fitted;
+      }
+    }
+    return scaleLayout([3, 5, 3, 4], total);
+  }, [settings.layoutMode, settings.leds, settings.layout]);
 
   const precomputedZones = useMemo(() => {
     const rects = zoneRects(effectiveLayout, settings.depth);

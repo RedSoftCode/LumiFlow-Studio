@@ -520,6 +520,15 @@ export default function App() {
     [lang, showToast]
   );
 
+  const handleUpdateBridge = useCallback(
+    (bridgeId: string, patch: Partial<BridgeDevice>) => {
+      setBridges((prev) =>
+        prev.map((b) => (b.id === bridgeId ? { ...b, ...patch } : b))
+      );
+    },
+    []
+  );
+
   const handleRemoveBridge = useCallback(
     (bridgeId: string) => {
       setBridges((prev) => prev.filter((b) => b.id !== bridgeId));
@@ -562,7 +571,7 @@ export default function App() {
         outputSummary={outputSummary}
       />
 
-      <main className="relative z-10 flex-1 min-w-0 px-4 sm:px-7 lg:px-9 py-6 lg:py-8 max-w-[1440px] mx-auto w-full">
+      <main className="relative z-10 flex-1 min-w-0 min-h-screen flex flex-col px-4 sm:px-7 lg:px-9 xl:px-11 py-6 lg:py-8 w-full max-w-[1920px] mx-auto">
         {activeTab === 'sync' && (
           <SyncStudio
             lang={lang}
@@ -621,6 +630,7 @@ export default function App() {
             lang={lang}
             bridges={bridges}
             onAddBridge={handleAddBridge}
+            onUpdateBridge={handleUpdateBridge}
             onRemoveBridge={handleRemoveBridge}
             settings={settings}
             onUpdateSettings={handleUpdateSettings}

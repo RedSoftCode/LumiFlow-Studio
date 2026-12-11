@@ -194,7 +194,7 @@ export const LumiSpaceEditor: React.FC<LumiSpaceEditorProps> = ({
   const bottomColor = ringColors[Math.floor(ringColors.length * 0.86)] || [80, 140, 255];
 
   return (
-    <div className="space-y-6 pb-20 lg:pb-6">
+    <div className="flex-1 flex flex-col gap-6 pb-20 lg:pb-2">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-[28px] sm:text-[32px] font-semibold tracking-tight text-slate-900 dark:text-white leading-tight">
@@ -407,13 +407,13 @@ export const LumiSpaceEditor: React.FC<LumiSpaceEditorProps> = ({
       )}
 
       {/* Room Canvas + Inspector */}
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_340px] gap-6 items-stretch">
+      <div className="flex-1 grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] 2xl:grid-cols-[minmax(0,1fr)_410px] gap-6 items-stretch">
         <section
           ref={stageRef}
           onPointerMove={handlePointerMove}
           onPointerUp={() => setDraggingUid(null)}
           onPointerLeave={() => setDraggingUid(null)}
-          className="m3-glass rounded-[28px] relative overflow-hidden min-h-[440px] lg:min-h-[520px] select-none touch-none"
+          className="m3-glass rounded-[28px] relative overflow-hidden min-h-[480px] lg:min-h-[560px] h-full select-none touch-none"
         >
           <svg
             viewBox="0 0 100 100"
