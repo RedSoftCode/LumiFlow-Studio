@@ -93,14 +93,13 @@ pub fn save(path: &Path, s: &Settings) {
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
+    let json = serde_json::to_string_pretty(&to_json(s)).unwrap_or_default();
     let tmp = path.with_extension("json.tmp");
-    if std::fs::write(
-        &tmp,
-        serde_json::to_string_pretty(&to_json(s)).unwrap_or_default(),
-    )
-    .is_ok()
-    {
-        let _ = std::fs::rename(&tmp, path);
+    if std::fs::write(&tmp, &json).is_ok() {
+        if std::fs::rename(&tmp, path).is_err() {
+            let _ = std::fs::write(path, &json);
+            let _ = std::fs::remove_file(&tmp);
+        }
     }
 }
 

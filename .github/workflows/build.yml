@@ -53,8 +53,31 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test -p lumiflow-core
 
-  build:
+  firmware:
     needs: [release, test-core]
+    if: github.event_name != 'push' || github.ref_type == 'tag' || needs.release.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build the board firmware (bundled into Linux and Windows builds)
+        run: |
+          pip install platformio esptool==4.8.1
+          pio run -d firmware
+          sh firmware/tools/merge.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lumiflow-lamp-s2mini
+          path: firmware/.pio/build/lumiflow-lamp-s2mini.bin
+          if-no-files-found: error
+
+  build:
+    needs: [release, test-core, firmware]
     if: github.event_name != 'push' || github.ref_type == 'tag' || needs.release.outputs.publish == 'true'
     strategy:
       fail-fast: false
@@ -85,18 +108,22 @@ jobs:
             libclang-dev libdrm-dev libegl-dev libxcb1-dev libxcb-shm0-dev libxcb-randr0-dev \
             libxcb-xfixes0-dev libdbus-1-dev pkg-config
 
-      - uses: actions/setup-python@v5
-        if: startsWith(matrix.os, 'ubuntu')
+      - name: Download bundled board firmware
+        uses: actions/download-artifact@v4
         with:
-          python-version: "3.12"
+          name: lumiflow-lamp-s2mini
+          path: firmware-bin
 
-      - name: Build the board firmware (bundled into the app)
-        if: startsWith(matrix.os, 'ubuntu')
+      - name: Expose board firmware path to Rust build
+        shell: bash
         run: |
-          pip install platformio esptool==4.8.1
-          pio run -d firmware
-          sh firmware/tools/merge.sh
-          echo "LUMIFLOW_LAMP_S2MINI=$PWD/firmware/.pio/build/lumiflow-lamp-s2mini.bin" >> "$GITHUB_ENV"
+          test -f "$PWD/firmware-bin/lumiflow-lamp-s2mini.bin"
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            fw_path=$(cygpath -w "$PWD/firmware-bin/lumiflow-lamp-s2mini.bin")
+          else
+            fw_path="$PWD/firmware-bin/lumiflow-lamp-s2mini.bin"
+          fi
+          echo "LUMIFLOW_LAMP_S2MINI=$fw_path" >> "$GITHUB_ENV"
 
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2

@@ -17,7 +17,7 @@ interface AppUpdaterPanelProps {
 
 type UpdateState = 'idle' | 'checking' | 'available' | 'uptodate' | 'installing' | 'installed';
 
-const CURRENT_VERSION = '2.0.3';
+const CURRENT_VERSION = '2.0.4';
 
 export const AppUpdaterPanel: React.FC<AppUpdaterPanelProps> = ({ lang }) => {
   const desktopMode = isTauriDesktop();

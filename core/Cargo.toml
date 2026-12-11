@@ -6,3 +6,6 @@ description = "Lumiflow engine: screen zones, color smoothing and network light 
 license = "MIT"
 
 [dependencies]
+
+[target.'cfg(target_os = "windows")'.dependencies]
+serialport = { version = "4", default-features = false }

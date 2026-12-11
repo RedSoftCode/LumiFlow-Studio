@@ -51,7 +51,9 @@ struct AppState {
 
 /// Tray menu items we need to relabel.
 struct TrayItems {
+    open: MenuItem<Wry>,
     toggle: MenuItem<Wry>,
+    quit: MenuItem<Wry>,
 }
 
 fn is_french(settings: &Settings) -> bool {
@@ -80,13 +82,21 @@ fn refresh_tray(app: &AppHandle) {
         .map_or(false, |e| e.is_running());
     let fr = is_french(&state.settings.lock().unwrap());
     if let Some(items) = app.try_state::<TrayItems>() {
-        let label = match (running, fr) {
+        let open_label = if fr {
+            "Ouvrir LumiFlow Studio"
+        } else {
+            "Open LumiFlow Studio"
+        };
+        let toggle_label = match (running, fr) {
             (true, true) => "Arrêter la synchro",
             (true, false) => "Stop sync",
             (false, true) => "Démarrer la synchro",
             (false, false) => "Start sync",
         };
-        let _ = items.toggle.set_text(label);
+        let quit_label = if fr { "Quitter" } else { "Quit" };
+        let _ = items.open.set_text(open_label);
+        let _ = items.toggle.set_text(toggle_label);
+        let _ = items.quit.set_text(quit_label);
     }
 }
 
@@ -602,7 +612,11 @@ fn setup_tray(app: &tauri::App, fr: bool) -> tauri::Result<()> {
         tray = tray.icon(icon.clone());
     }
     tray.build(app)?;
-    app.manage(TrayItems { toggle });
+    app.manage(TrayItems {
+        open,
+        toggle,
+        quit: quit_item,
+    });
     Ok(())
 }
 

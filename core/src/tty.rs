@@ -189,25 +189,115 @@ mod linux {
     }
 }
 
+#[cfg(target_os = "windows")]
+pub use windows::{list_ports, Tty};
+
+#[cfg(target_os = "windows")]
+mod windows {
+    use std::io::{self, Read, Write};
+    use std::time::Duration;
+
+    use serialport::{SerialPort, SerialPortType};
+
+    use super::{Port, PortInfo};
+
+    pub struct Tty(Box<dyn SerialPort>);
+
+    impl Tty {
+        pub fn open(path: &str) -> io::Result<Tty> {
+            let mut port = serialport::new(path, 115_200)
+                .timeout(Duration::from_millis(100))
+                .open()
+                .map_err(|e| io::Error::other(format!("cannot open {path}: {e}")))?;
+            // Native USB CDC boards (ESP32-S2) expect DTR asserted by the host.
+            let _ = port.write_data_terminal_ready(true);
+            Ok(Tty(port))
+        }
+    }
+
+    impl Port for Tty {
+        fn write_all(&mut self, data: &[u8]) -> io::Result<()> {
+            self.0.write_all(data)?;
+            self.0.flush()
+        }
+
+        fn read(&mut self, buf: &mut [u8], timeout: Duration) -> io::Result<usize> {
+            if buf.is_empty() {
+                return Ok(0);
+            }
+            if timeout.is_zero() {
+                let avail = self
+                    .0
+                    .bytes_to_read()
+                    .map_err(|e| io::Error::other(e.to_string()))? as usize;
+                if avail == 0 {
+                    return Ok(0);
+                }
+                let want = buf.len().min(avail);
+                return match self.0.read(&mut buf[..want]) {
+                    Ok(n) => Ok(n),
+                    Err(e) if e.kind() == io::ErrorKind::TimedOut => Ok(0),
+                    Err(e) => Err(e),
+                };
+            }
+            self.0
+                .set_timeout(timeout.max(Duration::from_millis(1)))
+                .map_err(|e| io::Error::other(e.to_string()))?;
+            match self.0.read(buf) {
+                Ok(n) => Ok(n),
+                Err(e) if e.kind() == io::ErrorKind::TimedOut => Ok(0),
+                Err(e) => Err(e),
+            }
+        }
+
+        fn set_rts(&mut self, on: bool) -> io::Result<()> {
+            self.0
+                .write_request_to_send(on)
+                .map_err(|e| io::Error::other(e.to_string()))
+        }
+    }
+
+    pub fn list_ports() -> Vec<PortInfo> {
+        let Ok(available) = serialport::available_ports() else {
+            return Vec::new();
+        };
+        let mut ports: Vec<PortInfo> = available
+            .into_iter()
+            .map(|p| {
+                let usb = match p.port_type {
+                    SerialPortType::UsbPort(info) => Some((info.vid, info.pid)),
+                    _ => None,
+                };
+                PortInfo {
+                    path: p.port_name,
+                    usb,
+                }
+            })
+            .collect();
+        ports.sort_by(|a, b| a.path.cmp(&b.path));
+        ports
+    }
+}
+
 /// Other systems: no port access yet.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 pub fn list_ports() -> Vec<PortInfo> {
     Vec::new()
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 pub struct Tty;
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 impl Tty {
     pub fn open(_path: &str) -> io::Result<Tty> {
         Err(io::Error::other(
-            "USB boards are only supported on Linux for now",
+            "USB boards are only supported on Linux and Windows for now",
         ))
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 impl Port for Tty {
     fn write_all(&mut self, _data: &[u8]) -> io::Result<()> {
         Err(io::Error::other("not supported"))

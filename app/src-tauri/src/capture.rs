@@ -2,7 +2,7 @@
 //!
 //! Linux: direct PipeWire capture (`capture_pw.rs`, feature `pw-direct`, on by default), with
 //! the `scap` crate as a fallback (Wayland: xdg-desktop-portal ScreenCast + PipeWire).
-//! Other systems (Windows for now): not available yet, the engine reports a clear error.
+//! Windows: hardware-accelerated DXGI Desktop Duplication via `dxgi-capture-rs`.
 //!
 //! This is the only file that depends on `scap`'s exact API.
 

@@ -213,6 +213,18 @@ export default function App() {
     [settings.ambientColor]
   );
 
+  const startDesktopWithLatestSettings = useCallback(
+    (targetMode: SyncMode) => {
+      void tauriBridge
+        .saveSettings(mapStudioSettingsToRaw(settings, lang))
+        .catch(() => {})
+        .finally(() => {
+          void tauriBridge.start(toTauriMode(targetMode)).catch(() => {});
+        });
+    },
+    [settings, lang, toTauriMode]
+  );
+
   const handleToggleRunning = useCallback(() => {
     if (desktopMode) {
       if (running) {
@@ -222,31 +234,31 @@ export default function App() {
       } else {
         setRunning(true);
         setDesktopError(null);
-        void tauriBridge.start(toTauriMode(mode)).catch(() => {});
+        startDesktopWithLatestSettings(mode);
       }
       return;
     }
     setRunning((r) => !r);
-  }, [desktopMode, running, mode, toTauriMode]);
+  }, [desktopMode, running, mode, startDesktopWithLatestSettings]);
 
   const handleChangeMode = useCallback(
     (nextMode: SyncMode) => {
       setMode(nextMode);
       if (desktopMode && running) {
-        void tauriBridge.start(toTauriMode(nextMode)).catch(() => {});
+        startDesktopWithLatestSettings(nextMode);
       }
     },
-    [desktopMode, running, toTauriMode]
+    [desktopMode, running, startDesktopWithLatestSettings]
   );
 
   const handleEnsureRunning = useCallback(() => {
     if (desktopMode && !running) {
       setRunning(true);
-      void tauriBridge.start(toTauriMode(mode)).catch(() => {});
+      startDesktopWithLatestSettings(mode);
       return;
     }
     setRunning(true);
-  }, [desktopMode, running, mode, toTauriMode]);
+  }, [desktopMode, running, mode, startDesktopWithLatestSettings]);
 
   const handleStopSync = useCallback(() => {
     setRunning(false);

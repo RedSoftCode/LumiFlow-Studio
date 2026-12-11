@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   Cpu,
   Plus,
@@ -147,11 +147,12 @@ export const BridgesHub: React.FC<BridgesHubProps> = ({
       artnet: 6454,
       serial: 921600,
     };
+    const targetIp = newBridgeIp.trim() || '192.168.1.90';
     onAddBridge({
       id: `br-${Date.now()}`,
-      name: newBridgeName.trim() || `${meta.label} (${newBridgeIp})`,
+      name: newBridgeName.trim() || `${meta.label} (${targetIp})`,
       protocol: newBridgeProto,
-      ip: newBridgeIp.trim() || '192.168.1.90',
+      ip: targetIp,
       port: portMap[newBridgeProto],
       online: true,
       channel: newBridgeProto === 'bridge' ? 1 : undefined,
@@ -162,6 +163,9 @@ export const BridgesHub: React.FC<BridgesHubProps> = ({
       lampCount: 0,
       fps: meta.fps,
     });
+    if (!settings.ip.trim()) {
+      onUpdateSettings({ driver: newBridgeProto, ip: targetIp });
+    }
     setNewBridgeName('');
     setShowAddBridge(false);
   };
@@ -171,6 +175,17 @@ export const BridgesHub: React.FC<BridgesHubProps> = ({
     next[sideIdx] = Math.max(0, Math.min(settings.leds, val || 0));
     onUpdateSettings({ layoutMode: 'manual', layout: next });
   };
+
+  const handleUseUsbPort = useCallback(
+    (port: string, leds?: number) => {
+      onUpdateSettings({
+        driver: 'serial',
+        ip: port,
+        ...(leds && leds >= 12 ? { leds } : {}),
+      });
+    },
+    [onUpdateSettings]
+  );
 
   // Compact SVG preview of strip geometry with corner indicator
   const [nl, nt, nr, nb] = effectiveLayout;
@@ -205,6 +220,58 @@ export const BridgesHub: React.FC<BridgesHubProps> = ({
           <span>{t('add_bridge')}</span>
         </button>
       </header>
+
+      {/* Active Sync Output Selector (saved directly to native engine config) */}
+      <section className="m3-glass rounded-[28px] p-5 flex flex-col lg:flex-row lg:items-end gap-4">
+        <label className="space-y-1.5 flex-1 min-w-[200px]">
+          <span className="text-[12.5px] font-medium text-slate-600 dark:text-slate-300">
+            {lang === 'fr' ? 'Sortie active de synchronisation' : 'Active sync output'}
+          </span>
+          <select
+            value={settings.driver}
+            onChange={(e) => onUpdateSettings({ driver: e.target.value as DriverId })}
+            className="w-full px-3.5 py-2.5 rounded-[14px] bg-slate-900/5 dark:bg-[#1E2334] text-[13.5px] text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#4C8DFF] cursor-pointer"
+          >
+            {DRIVERS.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.label} ({d.protocol})
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="space-y-1.5 flex-1 min-w-[200px]">
+          <span className="text-[12.5px] font-medium text-slate-600 dark:text-slate-300">
+            {settings.driver === 'serial'
+              ? lang === 'fr'
+                ? 'Port série USB (ex. COM3 ou /dev/ttyACM0)'
+                : 'USB serial port (e.g. COM3 or /dev/ttyACM0)'
+              : lang === 'fr'
+                ? 'Adresse IP de la lampe ou du pont'
+                : 'Light or bridge IP address'}
+          </span>
+          <input
+            type="text"
+            value={settings.ip}
+            onChange={(e) => onUpdateSettings({ ip: e.target.value })}
+            placeholder={settings.driver === 'serial' ? 'COM3' : '192.168.1.42'}
+            className="w-full px-3.5 py-2.5 rounded-[14px] bg-slate-900/5 dark:bg-white/6 text-[13.5px] font-mono text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#4C8DFF]"
+          />
+        </label>
+
+        <label className="space-y-1.5 flex-1 min-w-[180px]">
+          <span className="text-[12.5px] font-medium text-slate-600 dark:text-slate-300">
+            {lang === 'fr' ? 'IP Pont radio ESP-NOW (optionnel)' : 'ESP-NOW bridge IP (optional)'}
+          </span>
+          <input
+            type="text"
+            value={settings.bridgeIp}
+            onChange={(e) => onUpdateSettings({ bridgeIp: e.target.value })}
+            placeholder="192.168.1.42"
+            className="w-full px-3.5 py-2.5 rounded-[14px] bg-slate-900/5 dark:bg-white/6 text-[13.5px] font-mono text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#4C8DFF]"
+          />
+        </label>
+      </section>
 
       {/* Add Bridge Form */}
       {showAddBridge && (
@@ -321,6 +388,39 @@ export const BridgesHub: React.FC<BridgesHubProps> = ({
                 </span>
 
                 <div className="flex items-center gap-2">
+                  {(() => {
+                    const isSelectedOutput =
+                      settings.driver === b.protocol &&
+                      settings.ip.trim() === b.ip.trim();
+                    return (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateSettings({
+                            driver: b.protocol,
+                            ip: b.ip,
+                          })
+                        }
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                          isSelectedOutput
+                            ? 'bg-emerald-500/16 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-slate-900/6 dark:bg-white/8 text-slate-700 dark:text-slate-200 hover:bg-slate-900/12 dark:hover:bg-white/14'
+                        }`}
+                      >
+                        {isSelectedOutput && <Check className="w-3.5 h-3.5" />}
+                        <span>
+                          {isSelectedOutput
+                            ? lang === 'fr'
+                              ? 'Sortie active'
+                              : 'Active output'
+                            : lang === 'fr'
+                              ? 'Utiliser'
+                              : 'Use'}
+                        </span>
+                      </button>
+                    );
+                  })()}
+
                   {b.protocol === 'bridge' && (
                     <>
                       <select
@@ -839,6 +939,8 @@ export const BridgesHub: React.FC<BridgesHubProps> = ({
         lang={lang}
         running={running}
         isSerialDriver={settings.driver === 'serial'}
+        activePort={settings.ip}
+        onUseUsbPort={handleUseUsbPort}
         onStopSync={onStopSync}
         bridges={bridges}
         onBridgeFirmwareUpdated={onBridgeFirmwareUpdated}

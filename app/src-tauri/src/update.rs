@@ -140,9 +140,9 @@ pub fn install(url: &str, size: u64) -> Result<(), String> {
     {
         let path = std::env::temp_dir().join("Lumiflow-update-setup.exe");
         download(url, size, &path)?;
-        // passive: progress bar only, no questions; the installer restarts Lumiflow
+        // passive progress bar, update mode, and automatic relaunch after replacing the binary
         std::process::Command::new(&path)
-            .arg("/P")
+            .args(["/P", "/UPDATE", "/R"])
             .spawn()
             .map_err(|e| e.to_string())?;
         Ok(())

@@ -3,6 +3,13 @@
 The desktop application and the board firmware maintain independent version numbers.
 Firmware history: [`firmware/CHANGELOG.md`](firmware/CHANGELOG.md).
 
+## 2.0.4
+
+- **Complete Windows 11 ↔ Linux parity**: bundled the ESP32-S2 Mini board firmware directly inside the Windows build as well as Linux, so 1-click USB ROM bootloader flashing and board updates work natively on Windows 11.
+- **Native Windows USB / COM board support**: added Windows COM port detection (ESP32-S2 VID/PID identification, settings, Wi-Fi/MQTT provisioning, and firmware bootloader support) and 60 FPS USB LED streaming over `COMx` ports.
+- **Direct Output Selector in Ponts & LED**: added an active sync output bar (driver, COM port / IP address, optional ESP-NOW bridge IP), 1-click "Utiliser" on bridge cards, automatic USB port binding, and immediate settings flush before starting sync.
+- **Windows desktop polish**: automatic relaunch on passive NSIS self-updates (`/P /UPDATE /R`), full French/English system tray menu relabeling, resilient Windows `config.json` writes, and session-login autostart / close-action controls in Settings.
+
 ## 2.0.3
 
 - **Native Windows 10/11 screen capture**: implemented hardware-accelerated real-time display capture on Windows via DXGI Desktop Duplication (supporting multi-monitor cycling via "Changer d’écran") so screen sync works natively for Govee LAN, WLED, ESP-NOW bridges, E1.31, and Art-Net on Windows.

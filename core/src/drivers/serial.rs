@@ -9,6 +9,7 @@
 //! `hi:lo` is the LED count minus one, `crc = hi ^ lo ^ 0x55`, and the three checksums cover the
 //! color bytes only. A frame with a bad checksum is dropped by the board, never shown.
 
+#[cfg(not(target_os = "windows"))]
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
 use std::thread::sleep;
@@ -32,7 +33,7 @@ impl SerialDriver {
         default_leds: 60,
         max_leds: 1000,
         fps: 60,
-        note: "ESP32 running HyperSerialESP32, connected by USB. Address: /dev/ttyACM0.",
+        note: "ESP32 running HyperSerialESP32, connected by USB. Address: /dev/ttyACM0 or COM3.",
     };
 
     pub fn new(path: &str) -> Self {
@@ -94,12 +95,7 @@ impl SerialDriver {
     }
 
     fn open(&mut self) -> io::Result<()> {
-        let file = OpenOptions::new()
-            .write(true)
-            .open(&self.path)
-            .map_err(|e| io::Error::new(e.kind(), format!("cannot open {}: {e}", self.path)))?;
-        raw_mode(&file)?;
-        self.port = Some(Box::new(file));
+        self.port = Some(open_serial(&self.path)?);
         Ok(())
     }
 }
@@ -192,11 +188,49 @@ fn raw_mode(file: &File) -> io::Result<()> {
     Ok(())
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "linux")]
+fn open_serial(path: &str) -> io::Result<Box<dyn Write + Send>> {
+    let file = OpenOptions::new()
+        .write(true)
+        .open(path)
+        .map_err(|e| io::Error::new(e.kind(), format!("cannot open {path}: {e}")))?;
+    raw_mode(&file)?;
+    Ok(Box::new(file))
+}
+
+#[cfg(target_os = "windows")]
+fn open_serial(path: &str) -> io::Result<Box<dyn Write + Send>> {
+    struct WinPort(Box<dyn serialport::SerialPort>);
+    impl Write for WinPort {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.0.write(buf)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            self.0.flush()
+        }
+    }
+    let mut port = serialport::new(path, BAUD)
+        .timeout(Duration::from_millis(200))
+        .open()
+        .map_err(|e| io::Error::other(format!("cannot open {path}: {e}")))?;
+    let _ = port.write_data_terminal_ready(true);
+    Ok(Box::new(WinPort(port)))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+fn open_serial(path: &str) -> io::Result<Box<dyn Write + Send>> {
+    let file = OpenOptions::new()
+        .write(true)
+        .open(path)
+        .map_err(|e| io::Error::new(e.kind(), format!("cannot open {path}: {e}")))?;
+    raw_mode(&file)?;
+    Ok(Box::new(file))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 fn raw_mode(_file: &File) -> io::Result<()> {
-    // TODO Windows: COMx ports need SetCommState; until then this driver is Linux only.
     Err(io::Error::other(
-        "the USB serial driver only works on Linux for now",
+        "the USB serial driver only works on Linux and Windows for now",
     ))
 }
 

@@ -16,6 +16,8 @@ interface FirmwareFlasherPanelProps {
   lang: Lang;
   running: boolean;
   isSerialDriver: boolean;
+  activePort?: string;
+  onUseUsbPort?: (port: string, leds?: number) => void;
   onStopSync: () => void;
   bridges: BridgeDevice[];
   onBridgeFirmwareUpdated: (bridgeId: string, newFw: string) => void;
@@ -28,6 +30,8 @@ export const FirmwareFlasherPanel: React.FC<FirmwareFlasherPanelProps> = ({
   lang,
   running,
   isSerialDriver,
+  activePort = '',
+  onUseUsbPort,
   onStopSync,
   bridges,
   onBridgeFirmwareUpdated,
@@ -84,13 +88,20 @@ export const FirmwareFlasherPanel: React.FC<FirmwareFlasherPanelProps> = ({
         setBoardPort(primary.port);
         setBoardFw(primary.fw || '');
         setDesktopUpdateAvailable(Boolean(primary.update));
+        if (
+          primary.kind === 'lamp' &&
+          onUseUsbPort &&
+          (!activePort.trim() || activePort === '/dev/ttyACM0')
+        ) {
+          onUseUsbPort(primary.port, primary.leds);
+        }
       }
     } catch (err) {
       setFlashErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
       setScanning(false);
     }
-  }, [desktopMode, flashing]);
+  }, [desktopMode, flashing, activePort, onUseUsbPort]);
 
   useEffect(() => {
     if (!desktopMode) return;
@@ -453,6 +464,20 @@ export const FirmwareFlasherPanel: React.FC<FirmwareFlasherPanelProps> = ({
                 </span>
               </button>
             )
+          )}
+          {boardKind === 'lamp' && boardPort && onUseUsbPort && (!isSerialDriver || activePort !== boardPort) && (
+            <button
+              type="button"
+              onClick={() => onUseUsbPort(boardPort)}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-[13px] font-medium bg-emerald-500/16 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/24 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Usb className="w-3.5 h-3.5" />
+              <span>
+                {lang === 'fr'
+                  ? `Utiliser ${boardPort} pour la synchro USB`
+                  : `Use ${boardPort} for USB sync`}
+              </span>
+            </button>
           )}
         </div>
       </div>

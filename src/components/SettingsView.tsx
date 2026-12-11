@@ -82,6 +82,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       depth: settings.depth,
       single: settings.singleColor,
       autostart: settings.autostart,
+      login: settings.loginStart,
       off_on_exit: settings.offOnExit,
       close_action: settings.closeAction,
       lang,
@@ -209,6 +210,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               [
                 { key: 'singleColor' as const, label: t('single_color') },
                 { key: 'autostart' as const, label: t('autostart') },
+                { key: 'loginStart' as const, label: t('login_start') },
                 { key: 'offOnExit' as const, label: t('off_on_exit') },
               ] as const
             ).map((item) => (
@@ -240,6 +242,34 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </button>
               </div>
             ))}
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+              <span className="text-[13.5px] text-slate-700 dark:text-slate-200">
+                {t('close_action')}
+              </span>
+              <div className="flex items-center gap-1 p-1 rounded-full bg-slate-900/6 dark:bg-white/6">
+                {(
+                  [
+                    { id: 'ask' as const, fr: 'Demander', en: 'Ask' },
+                    { id: 'hide' as const, fr: 'Tray', en: 'Tray' },
+                    { id: 'quit' as const, fr: 'Quitter', en: 'Quit' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onUpdateSettings({ closeAction: opt.id })}
+                    className={`px-3 py-1 rounded-full text-[12.5px] font-medium cursor-pointer transition-colors ${
+                      settings.closeAction === opt.id
+                        ? 'bg-white dark:bg-[#2A314A] text-slate-900 dark:text-white shadow-sm'
+                        : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {lang === 'fr' ? opt.fr : opt.en}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
 
           <div className="space-y-4 pt-3 border-t border-slate-900/8 dark:border-white/8">
@@ -291,13 +321,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     {t('about_title')}
                   </h2>
                   <span className="font-mono text-[12.5px] text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
-                    v2.0.3 · MIT
+                    v2.0.4 · MIT
                   </span>
                 </div>
                 <p className="mt-1 text-[13px] leading-relaxed text-slate-600 dark:text-slate-300">
                   {lang === 'fr'
-                    ? 'Éclairage ambiant open-source multi-ponts pour Linux (Wayland), rubans LED USB/réseau, ponts radio ESP-NOW et espaces LumiSpace.'
-                    : 'Open-source multi-bridge ambient lighting for Linux (Wayland), USB/network LED strips, ESP-NOW radio bridges, and LumiSpace rooms.'}
+                    ? 'Éclairage ambiant open-source multi-ponts pour Windows 11 & Linux, rubans LED USB/réseau, ponts radio ESP-NOW et espaces LumiSpace.'
+                    : 'Open-source multi-bridge ambient lighting for Windows 11 & Linux, USB/network LED strips, ESP-NOW radio bridges, and LumiSpace rooms.'}
                 </p>
               </div>
             </div>
