@@ -90,9 +90,9 @@ mod imp {
     use std::thread::{self, JoinHandle};
     use std::time::{Duration, Instant};
 
+    use dxgi_capture_rs::{CaptureError, DXGIManager};
     use lumiflow_core::colors::Rgbf;
     use lumiflow_core::{FrameSource, FrameView, Mailbox, Pacer, Sampler};
-    use xcap::Monitor;
 
     pub struct ScapSource {
         fps: f32,
@@ -121,77 +121,59 @@ mod imp {
         quit: Arc<AtomicBool>,
         ready: mpsc::Sender<Result<(), String>>,
     ) {
-        let mut monitors = match Monitor::all() {
-            Ok(m) if !m.is_empty() => m,
-            Ok(_) => {
-                let _ = ready.send(Err("no display found on this computer".into()));
-                return;
-            }
+        let timeout_ms = ((1000.0 / fps.clamp(1.0, 60.0)).round() as u32).clamp(16, 250);
+        let mut manager = match DXGIManager::new(timeout_ms) {
+            Ok(m) => m,
             Err(e) => {
-                let _ = ready.send(Err(format!("cannot list displays: {e}")));
+                let _ = ready.send(Err(format!("Windows DXGI capture failed to start: {e:?}")));
                 return;
             }
         };
-        monitors.sort_by_key(|m| !m.is_primary().unwrap_or(false));
-        let idx = super::MONITOR_INDEX.load(Ordering::Relaxed) % monitors.len();
-        let monitor = monitors[idx].clone();
 
-        let mut colors = Vec::new();
-        match monitor.capture_image() {
-            Ok(img) => {
-                let v = FrameView::packed(
-                    img.as_raw(),
-                    img.width() as usize,
-                    img.height() as usize,
-                    4,
-                    [0, 1, 2],
-                );
-                if sampler.sample(&v, &mut colors) {
-                    mailbox.post(&mut colors);
-                }
-            }
-            Err(e) => {
-                let _ = ready.send(Err(format!("screen capture failed: {e}")));
-                return;
+        let idx = super::MONITOR_INDEX.load(Ordering::Relaxed);
+        if idx > 0 {
+            manager.set_capture_source_index(idx);
+            if manager.acquire_output_duplication().is_err() {
+                super::MONITOR_INDEX.store(0, Ordering::Relaxed);
+                manager.set_capture_source_index(0);
             }
         }
+
         let _ = ready.send(Ok(()));
 
-        let period = Duration::from_secs_f32((1.0 / fps.clamp(1.0, 60.0)).max(0.005));
         let mut pacer = Pacer::new(fps);
+        let mut colors = Vec::new();
         let mut consecutive_errors = 0u32;
 
         while !quit.load(Ordering::SeqCst) {
-            let t0 = Instant::now();
-            match monitor.capture_image() {
-                Ok(img) => {
+            match manager.capture_frame_components() {
+                Ok((bytes, (w, h))) => {
                     consecutive_errors = 0;
-                    if pacer.due(Instant::now()) {
-                        let v = FrameView::packed(
-                            img.as_raw(),
-                            img.width() as usize,
-                            img.height() as usize,
-                            4,
-                            [0, 1, 2],
-                        );
+                    if w > 0 && h > 0 && pacer.due(Instant::now()) {
+                        let v = FrameView::packed(&bytes, w, h, 4, [2, 1, 0]);
                         if sampler.sample(&v, &mut colors) {
                             mailbox.post(&mut colors);
                         }
                     }
                 }
-                Err(e) => {
+                Err(CaptureError::Timeout) => {
+                    consecutive_errors = 0;
+                }
+                Err(CaptureError::AccessLost | CaptureError::RefreshFailure) => {
+                    thread::sleep(Duration::from_millis(100));
+                    let _ = manager.acquire_output_duplication();
+                }
+                Err(CaptureError::AccessDenied) => {
+                    thread::sleep(Duration::from_millis(100));
+                }
+                Err(CaptureError::Fail(e)) => {
                     consecutive_errors += 1;
-                    if consecutive_errors >= 10 {
-                        mailbox.fail(format!("screen capture failed: {e}"));
+                    if consecutive_errors >= 15 {
+                        mailbox.fail(format!("Windows screen capture failed: {e}"));
                         break;
                     }
-                    thread::sleep(Duration::from_millis(50));
-                    continue;
+                    thread::sleep(Duration::from_millis(60));
                 }
-            }
-            let elapsed = t0.elapsed();
-            if elapsed < period {
-                thread::sleep(period - elapsed);
             }
         }
     }
@@ -220,7 +202,7 @@ mod imp {
         }
 
         fn backend(&self) -> &'static str {
-            "xcap-win"
+            "dxgi-win"
         }
 
         fn stop(&mut self) {

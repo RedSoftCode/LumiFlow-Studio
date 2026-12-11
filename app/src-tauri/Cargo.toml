@@ -15,7 +15,7 @@ lumiflow-core = { path = "../../core" }
 ureq = { version = "2", default-features = false, features = ["tls"] }
 
 # Screen capture: Wayland (xdg-desktop-portal + PipeWire) on Linux through scap/pipewire,
-# and native display capture on Windows through xcap.
+# and native DXGI Desktop Duplication on Windows through dxgi-capture-rs.
 [target.'cfg(target_os = "linux")'.dependencies]
 scap = "=0.0.8"
 pipewire = { version = "0.8", optional = true }
@@ -23,7 +23,7 @@ ashpd = { version = "0.9", optional = true }
 pollster = { version = "0.3", optional = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-xcap = "0.10"
+dxgi-capture-rs = "1.2"
 
 [features]
 default = ["pw-direct"]

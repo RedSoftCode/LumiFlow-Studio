@@ -11,6 +11,7 @@ jobs:
   # A new version number on main publishes that version automatically: the release (and its tag)
   # is created here, then the matrix builds below attach the AppImage / .deb / .rpm / .msi / .exe.
   release:
+    needs: [test-core]
     runs-on: ubuntu-latest
     permissions:
       contents: write

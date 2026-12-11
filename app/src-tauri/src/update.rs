@@ -41,7 +41,8 @@ fn wanted_asset(name: &str) -> bool {
 fn read_release(r: &Value) -> Value {
     let tag = r["tag_name"].as_str().unwrap_or("");
     let latest = tag.trim_start_matches('v').to_string();
-    let available = !latest.is_empty() && lumiflow_core::lamp::newer(&latest, CURRENT);
+    let has_assets = r["assets"].as_array().is_some_and(|a| !a.is_empty());
+    let available = has_assets && !latest.is_empty() && lumiflow_core::lamp::newer(&latest, CURRENT);
     let asset = r["assets"]
         .as_array()
         .into_iter()
