@@ -3,6 +3,11 @@
 The desktop application and the board firmware maintain independent version numbers.
 Firmware history: [`firmware/CHANGELOG.md`](firmware/CHANGELOG.md).
 
+## 2.0.8
+
+- **Per-device Settings modal**: moved "Disposition autour de l’écran" (4-corner layout, LED sides, calibration tests) into each LED strip's own settings panel, and moved USB board options (5 V power budget, color order, Wi-Fi/MQTT, firmware updates) into each USB device's settings panel.
+- **Room sorting & management in Matériel**: added a room filter bar with inline room creation ("Nouvelle pièce"), room deletion (safely reassigning devices), room-grouped device sections, and a room selector in both the "Add a device" wizard and each device's settings modal.
+
 ## 2.0.7
 
 - **Windows DXGI purple flicker fix**: switched Windows screen capture to `capture_frame_components_with_metadata()` to skip pointer-only DXGI updates (`last_present_time == 0`) that returned stale/corrupted violet frames on mouse movement (especially with Windows 11 HDR/MPO), and respected padded row strides.

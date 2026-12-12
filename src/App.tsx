@@ -497,6 +497,7 @@ export default function App() {
   const handleDeleteArea = useCallback(
     (areaId: string) => {
       if (areas.length <= 1) return;
+      const fallbackId = areas.find((a) => a.id !== areaId)?.id || '';
       setAreas((prev) => {
         const next = prev.filter((a) => a.id !== areaId);
         if (activeAreaId === areaId && next[0]) {
@@ -504,8 +505,13 @@ export default function App() {
         }
         return next;
       });
+      setBridges((prev) =>
+        prev.map((b) =>
+          b.roomId === areaId ? { ...b, roomId: fallbackId || undefined } : b
+        )
+      );
     },
-    [areas.length, activeAreaId]
+    [areas, activeAreaId]
   );
 
   const handleAddBridge = useCallback(
@@ -628,6 +634,9 @@ export default function App() {
         {activeTab === 'bridges' && (
           <BridgesHub
             lang={lang}
+            areas={areas}
+            onCreateArea={handleCreateArea}
+            onDeleteArea={handleDeleteArea}
             bridges={bridges}
             onAddBridge={handleAddBridge}
             onUpdateBridge={handleUpdateBridge}

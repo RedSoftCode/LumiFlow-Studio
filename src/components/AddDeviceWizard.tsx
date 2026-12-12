@@ -23,6 +23,7 @@ import {
   BridgeDevice,
   DeviceCategory,
   DriverId,
+  EntertainmentArea,
   Lang,
   LumiFlowSettings,
 } from '../types/lumiflow';
@@ -33,6 +34,8 @@ interface AddDeviceWizardProps {
   lang: Lang;
   running: boolean;
   settings: LumiFlowSettings;
+  areas: EntertainmentArea[];
+  defaultRoomId?: string;
   existingBridges: BridgeDevice[];
   onClose: () => void;
   onComplete: (
@@ -191,6 +194,8 @@ export const AddDeviceWizard: React.FC<AddDeviceWizardProps> = ({
   lang,
   running,
   settings,
+  areas,
+  defaultRoomId,
   existingBridges,
   onClose,
   onComplete,
@@ -203,6 +208,7 @@ export const AddDeviceWizard: React.FC<AddDeviceWizardProps> = ({
   const [dmxProtocol, setDmxProtocol] = useState<'e131' | 'artnet'>('e131');
   const [deviceType, setDeviceType] = useState<DeviceCategory>('strip');
   const [deviceName, setDeviceName] = useState('');
+  const [roomId, setRoomId] = useState<string>(defaultRoomId || areas[0]?.id || '');
   const [address, setAddress] = useState('');
   const [leds, setLeds] = useState<number>(settings.leds || 120);
   const [maxMa, setMaxMa] = useState<number>(settings.maxMa || 4000);
@@ -408,6 +414,7 @@ export const AddDeviceWizard: React.FC<AddDeviceWizardProps> = ({
       name: deviceName.trim() || `${driverMeta.label} (${cleanAddr})`,
       protocol: effectiveDriver,
       deviceType,
+      roomId: roomId || areas[0]?.id || undefined,
       ip: cleanAddr,
       port: portMap[effectiveDriver],
       online: true,
@@ -597,22 +604,41 @@ export const AddDeviceWizard: React.FC<AddDeviceWizardProps> = ({
                 })}
               </div>
 
-              <label className="block space-y-1.5 pt-2">
-                <span className="text-[12.5px] font-medium text-slate-600 dark:text-slate-300">
-                  {lang === 'fr' ? 'Nom de l’appareil (optionnel)' : 'Device name (optional)'}
-                </span>
-                <input
-                  type="text"
-                  value={deviceName}
-                  onChange={(e) => setDeviceName(e.target.value)}
-                  placeholder={
-                    lang === 'fr'
-                      ? 'Ex. Ruban Écran Principal, Barre Gauche…'
-                      : 'e.g. Main Monitor Strip, Left Bar…'
-                  }
-                  className="w-full px-3.5 py-2.5 rounded-[14px] bg-slate-900/5 dark:bg-white/6 text-[14px] text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#4C8DFF]"
-                />
-              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+                <label className="block space-y-1.5">
+                  <span className="text-[12.5px] font-medium text-slate-600 dark:text-slate-300">
+                    {lang === 'fr' ? 'Nom de l’appareil (optionnel)' : 'Device name (optional)'}
+                  </span>
+                  <input
+                    type="text"
+                    value={deviceName}
+                    onChange={(e) => setDeviceName(e.target.value)}
+                    placeholder={
+                      lang === 'fr'
+                        ? 'Ex. Ruban Écran Principal, Barre Gauche…'
+                        : 'e.g. Main Monitor Strip, Left Bar…'
+                    }
+                    className="w-full px-3.5 py-2.5 rounded-[14px] bg-slate-900/5 dark:bg-white/6 text-[14px] text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#4C8DFF]"
+                  />
+                </label>
+
+                <label className="block space-y-1.5">
+                  <span className="text-[12.5px] font-medium text-slate-600 dark:text-slate-300">
+                    {lang === 'fr' ? 'Pièce' : 'Room'}
+                  </span>
+                  <select
+                    value={roomId}
+                    onChange={(e) => setRoomId(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-[14px] bg-slate-900/5 dark:bg-[#1E2334] text-[14px] text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#4C8DFF] cursor-pointer"
+                  >
+                    {areas.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
             </div>
           )}
 

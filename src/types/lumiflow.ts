@@ -33,6 +33,7 @@ export interface BridgeDevice {
   name: string;
   protocol: DriverId;
   deviceType?: DeviceCategory;
+  roomId?: string;
   ip: string;
   port: number;
   online: boolean;
