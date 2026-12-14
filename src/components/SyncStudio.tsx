@@ -139,14 +139,14 @@ export const SyncStudio: React.FC<SyncStudioProps> = ({
   }
 
   return (
-    <div className="flex-1 flex flex-col gap-6 pb-20 lg:pb-2">
+    <div className="flex-1 flex flex-col gap-5 lg:gap-6 pb-20 lg:pb-2 w-full">
       {/* Clean Contextual Header */}
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="font-display text-[28px] sm:text-[32px] font-semibold tracking-tight text-slate-900 dark:text-white leading-tight">
+      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="min-w-0 flex-1">
+          <h1 className="font-display text-[26px] sm:text-[30px] font-semibold tracking-tight text-slate-900 dark:text-white leading-tight">
             {t('sync_title')}
           </h1>
-          <p className="mt-1 text-[13.5px] text-slate-500 dark:text-slate-400 tabular-nums">
+          <p className="mt-1 text-[13.5px] text-slate-500 dark:text-slate-400 tabular-nums truncate">
             {subtitleParts.join(' · ')}
           </p>
         </div>
@@ -232,8 +232,8 @@ export const SyncStudio: React.FC<SyncStudioProps> = ({
       )}
 
       {/* Main Split Workspace */}
-      <div className="flex-1 grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] 2xl:grid-cols-[minmax(0,1fr)_410px] gap-6 items-stretch">
-        <section className="m3-glass rounded-[28px] p-5 sm:p-6 xl:p-7 flex flex-col justify-between relative overflow-hidden min-h-[460px] h-full">
+      <div className="flex-1 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_310px] xl:grid-cols-[minmax(0,1fr)_360px] 2xl:grid-cols-[minmax(0,1fr)_410px] gap-5 lg:gap-6 items-stretch">
+        <section className="m3-glass rounded-[28px] p-5 sm:p-6 xl:p-7 flex flex-col justify-between relative overflow-hidden min-h-[420px] lg:min-h-[500px] h-full">
           {/* Top bar inside stage: only show if browser preview OR user has placed lamps */}
           {(!desktopMode || areaLamps.length > 0) && (
             <div className="flex flex-wrap items-center justify-between gap-3 relative z-10">

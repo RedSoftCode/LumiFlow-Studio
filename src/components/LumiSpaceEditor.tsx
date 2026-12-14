@@ -3,15 +3,21 @@ import {
   Check,
   Code2,
   Copy,
+  Cpu,
+  Home,
+  Lamp,
   Lightbulb,
   Plus,
+  Radio,
+  Sliders,
   Sparkles,
+  Sun,
   Trash2,
   X,
 } from 'lucide-react';
 import {
   BridgeDevice,
-  DriverId,
+  DeviceCategory,
   EntertainmentArea,
   LampFormFactor,
   Lang,
@@ -40,6 +46,7 @@ interface LumiSpaceEditorProps {
   onAddLampToArea: (lamp: LumiLamp, areaId: string) => void;
   onRemoveLampFromArea: (uid: string, areaId: string) => void;
   onIdentifyLamp: (uid: string) => void;
+  onOpenBridges: () => void;
 }
 
 const FORM_FACTOR_LABELS: Record<LampFormFactor, { fr: string; en: string }> = {
@@ -50,7 +57,34 @@ const FORM_FACTOR_LABELS: Record<LampFormFactor, { fr: string; en: string }> = {
   ceiling: { fr: 'Plafonnier', en: 'Ceiling Light' },
 };
 
-const QUICK_PROTOCOLS: DriverId[] = ['bridge', 'wled', 'govee', 'serial'];
+const CATEGORY_ICONS: Record<
+  DeviceCategory,
+  React.ComponentType<{ className?: string }>
+> = {
+  strip: Sliders,
+  bridge: Radio,
+  'gradient-bar': Cpu,
+  bulb: Lightbulb,
+  'floor-lamp': Lamp,
+  ceiling: Sun,
+};
+
+function formFactorFromDevice(dev: BridgeDevice): LampFormFactor {
+  if (
+    dev.deviceType &&
+    dev.deviceType !== 'bridge'
+  ) {
+    return dev.deviceType;
+  }
+  return 'strip';
+}
+
+function defaultSegmentsForForm(ff: LampFormFactor): number {
+  if (ff === 'strip') return 4;
+  if (ff === 'gradient-bar') return 3;
+  if (ff === 'floor-lamp') return 2;
+  return 1;
+}
 
 export const LumiSpaceEditor: React.FC<LumiSpaceEditorProps> = ({
   lang,
@@ -68,6 +102,7 @@ export const LumiSpaceEditor: React.FC<LumiSpaceEditorProps> = ({
   onAddLampToArea,
   onRemoveLampFromArea,
   onIdentifyLamp,
+  onOpenBridges,
 }) => {
   const t = (k: string) => TRANSLATIONS[lang][k] || k;
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -84,14 +119,21 @@ export const LumiSpaceEditor: React.FC<LumiSpaceEditorProps> = ({
   const [copiedJson, setCopiedJson] = useState(false);
   const [showAddLamp, setShowAddLamp] = useState(false);
   const [showNewArea, setShowNewArea] = useState(false);
-
-  const [newLampName, setNewLampName] = useState('');
-  const [newLampSource, setNewLampSource] = useState<string>(
-    bridges[0]?.id ? `bridge:${bridges[0].id}` : 'proto:bridge'
-  );
-  const [newLampForm, setNewLampForm] = useState<LampFormFactor>('bulb');
-  const [newLampSegments, setNewLampSegments] = useState(1);
   const [newAreaName, setNewAreaName] = useState('');
+
+  const placedDeviceIds = useMemo(
+    () => new Set(areaLamps.map((l) => l.bridgeId).filter(Boolean)),
+    [areaLamps]
+  );
+
+  const sortedRegisteredDevices = useMemo(() => {
+    return [...bridges].sort((a, b) => {
+      const aInRoom = a.roomId === activeAreaId ? 0 : 1;
+      const bInRoom = b.roomId === activeAreaId ? 0 : 1;
+      if (aInRoom !== bInRoom) return aInRoom - bInRoom;
+      return a.name.localeCompare(b.name);
+    });
+  }, [bridges, activeAreaId]);
 
   const selectedLamp =
     areaLamps.find((l) => l.uid === selectedUid) || areaLamps[0] || null;
@@ -119,40 +161,25 @@ export const LumiSpaceEditor: React.FC<LumiSpaceEditorProps> = ({
     onUpdateLamp(draggingUid, patch);
   };
 
-  const handleAddLampSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    let bridgeId = '';
-    let protocol: DriverId = 'bridge';
-
-    if (newLampSource.startsWith('bridge:')) {
-      const bId = newLampSource.slice('bridge:'.length);
-      const found = bridges.find((b) => b.id === bId);
-      if (found) {
-        bridgeId = found.id;
-        protocol = found.protocol;
-      }
-    } else if (newLampSource.startsWith('proto:')) {
-      protocol = newLampSource.slice('proto:'.length) as DriverId;
-    }
-
+  const handleAddRegisteredDevice = (device: BridgeDevice) => {
+    if (placedDeviceIds.has(device.id)) return;
+    const ff = formFactorFromDevice(device);
+    const segs = defaultSegmentsForForm(ff);
     const nextId = Math.max(0, ...lamps.map((l) => l.id)) + 1;
     const x = 25 + ((nextId * 17) % 50);
     const y = 66 + ((nextId * 7) % 16);
-    const segs = Math.max(1, Math.min(8, newLampSegments));
     const uid = `lamp-${Date.now()}`;
     const created: LumiLamp = {
       id: nextId,
       uid,
-      name:
-        newLampName.trim() ||
-        `${FORM_FACTOR_LABELS[newLampForm][lang]} ${nextId}`,
-      bridgeId,
-      protocol,
-      formFactor: newLampForm,
+      name: device.name,
+      bridgeId: device.id,
+      protocol: device.protocol,
+      formFactor: ff,
       mac: '',
-      leds: segs === 1 ? 12 : segs * 15,
+      leds: device.leds || (segs === 1 ? 12 : segs * 15),
       segments: segs,
-      online: true,
+      online: device.online,
       rssi: 0,
       x,
       y,
@@ -166,7 +193,6 @@ export const LumiSpaceEditor: React.FC<LumiSpaceEditorProps> = ({
     };
     onAddLampToArea(created, activeAreaId);
     setSelectedUid(uid);
-    setNewLampName('');
     setShowAddLamp(false);
   };
 
@@ -194,13 +220,13 @@ export const LumiSpaceEditor: React.FC<LumiSpaceEditorProps> = ({
   const bottomColor = ringColors[Math.floor(ringColors.length * 0.86)] || [80, 140, 255];
 
   return (
-    <div className="flex-1 flex flex-col gap-6 pb-20 lg:pb-2">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="font-display text-[28px] sm:text-[32px] font-semibold tracking-tight text-slate-900 dark:text-white leading-tight">
+    <div className="flex-1 flex flex-col gap-5 lg:gap-6 pb-20 lg:pb-2 w-full">
+      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="min-w-0 flex-1">
+          <h1 className="font-display text-[26px] sm:text-[30px] font-semibold tracking-tight text-slate-900 dark:text-white leading-tight">
             {t('lumispace_title')}
           </h1>
-          <p className="mt-1 text-[14px] text-slate-500 dark:text-slate-400 max-w-2xl">
+          <p className="mt-1 text-[13.5px] text-slate-500 dark:text-slate-400">
             {t('lumispace_sub')}
           </p>
         </div>
@@ -212,7 +238,7 @@ export const LumiSpaceEditor: React.FC<LumiSpaceEditorProps> = ({
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-[13.5px] font-medium bg-[#356BF5] text-white hover:bg-[#2A5DE0] transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Plus className="w-4 h-4" />
-            <span>{t('add_lamp')}</span>
+            <span>{lang === 'fr' ? 'Ajouter un appareil' : 'Add a device'}</span>
           </button>
           {lamps.length > 0 && (
             <button
@@ -300,120 +326,120 @@ export const LumiSpaceEditor: React.FC<LumiSpaceEditorProps> = ({
         )}
       </div>
 
-      {/* Add Light Form */}
+      {/* Registered Device Picker (only allows selecting already registered devices) */}
       {showAddLamp && (
-        <form
-          onSubmit={handleAddLampSubmit}
-          className="m3-glass-elevated rounded-[28px] p-5 grid grid-cols-1 md:grid-cols-5 gap-4 items-end"
-        >
-          <label className="space-y-1.5">
-            <span className="text-[12.5px] font-medium text-slate-600 dark:text-slate-300">
-              {lang === 'fr' ? 'Nom de la lumière' : 'Light name'}
-            </span>
-            <input
-              type="text"
-              value={newLampName}
-              onChange={(e) => setNewLampName(e.target.value)}
-              placeholder={lang === 'fr' ? 'Ex. Lampe bureau' : 'e.g. Desk lamp'}
-              autoFocus
-              className="w-full px-3.5 py-2.5 rounded-[14px] bg-slate-900/5 dark:bg-white/6 text-[13.5px] text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#4C8DFF]"
-            />
-          </label>
-
-          <label className="space-y-1.5">
-            <span className="text-[12.5px] font-medium text-slate-600 dark:text-slate-300">
-              {lang === 'fr' ? 'Connexion' : 'Connection'}
-            </span>
-            <select
-              value={newLampSource}
-              onChange={(e) => setNewLampSource(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-[14px] bg-slate-900/5 dark:bg-[#1E2334] text-[13.5px] text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#4C8DFF]"
-            >
-              {bridges.length > 0 && (
-                <optgroup label={lang === 'fr' ? 'Appareils enregistrés' : 'Saved devices'}>
-                  {bridges.map((b) => (
-                    <option key={b.id} value={`bridge:${b.id}`}>
-                      {b.name}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              <optgroup label={lang === 'fr' ? 'Type de connexion' : 'Connection type'}>
-                {QUICK_PROTOCOLS.map((pid) => {
-                  const meta = DRIVERS.find((d) => d.id === pid);
-                  return (
-                    <option key={pid} value={`proto:${pid}`}>
-                      {meta?.label || pid}
-                    </option>
-                  );
-                })}
-              </optgroup>
-            </select>
-          </label>
-
-          <label className="space-y-1.5">
-            <span className="text-[12.5px] font-medium text-slate-600 dark:text-slate-300">
-              {lang === 'fr' ? 'Forme' : 'Type'}
-            </span>
-            <select
-              value={newLampForm}
-              onChange={(e) => {
-                const ff = e.target.value as LampFormFactor;
-                setNewLampForm(ff);
-                setNewLampSegments(
-                  ff === 'bulb' || ff === 'ceiling' ? 1 : ff === 'floor-lamp' ? 2 : 3
-                );
-              }}
-              className="w-full px-3.5 py-2.5 rounded-[14px] bg-slate-900/5 dark:bg-[#1E2334] text-[13.5px] text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#4C8DFF]"
-            >
-              {Object.entries(FORM_FACTOR_LABELS).map(([k, labels]) => (
-                <option key={k} value={k}>
-                  {labels[lang]}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="space-y-1.5">
-            <span className="text-[12.5px] font-medium text-slate-600 dark:text-slate-300">
-              {t('segments')} (1–8)
-            </span>
-            <input
-              type="number"
-              min={1}
-              max={8}
-              value={newLampSegments}
-              onChange={(e) => setNewLampSegments(parseInt(e.target.value, 10) || 1)}
-              className="w-full px-3.5 py-2.5 rounded-[14px] bg-slate-900/5 dark:bg-white/6 text-[13.5px] font-mono tabular-nums text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#4C8DFF]"
-            />
-          </label>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="submit"
-              className="flex-1 px-4 py-2.5 rounded-[14px] text-[13.5px] font-medium bg-[#356BF5] text-white hover:bg-[#2A5DE0] transition-colors cursor-pointer"
-            >
-              {lang === 'fr' ? 'Ajouter' : 'Add'}
-            </button>
+        <section className="m3-glass-elevated rounded-[28px] p-5 space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="font-display text-[16px] font-semibold text-slate-900 dark:text-white">
+                {lang === 'fr'
+                  ? `Choisir un appareil enregistré pour « ${activeArea?.name || ''} »`
+                  : `Select a registered device for "${activeArea?.name || ''}"`}
+              </h2>
+              <p className="text-[12.5px] text-slate-500 dark:text-slate-400">
+                {lang === 'fr'
+                  ? 'Seuls les appareils déjà configurés dans Matériel peuvent être placés dans un espace.'
+                  : 'Only devices already configured in Hardware can be placed in a space.'}
+              </p>
+            </div>
             <button
               type="button"
               onClick={() => setShowAddLamp(false)}
-              className="px-3 py-2.5 rounded-[14px] text-slate-500 hover:bg-slate-900/6 dark:hover:bg-white/8 cursor-pointer"
+              aria-label={lang === 'fr' ? 'Fermer' : 'Close'}
+              className="p-2 rounded-full text-slate-500 hover:bg-slate-900/6 dark:hover:bg-white/8 cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
-        </form>
+
+          {sortedRegisteredDevices.length === 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[20px] bg-slate-900/4 dark:bg-white/4 px-4 py-3.5">
+              <p className="text-[13px] text-slate-600 dark:text-slate-300">
+                {lang === 'fr'
+                  ? 'Aucun appareil enregistré pour le moment. Ajoutez d’abord vos appareils dans Matériel.'
+                  : 'No registered devices yet. Add your devices in Hardware first.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAddLamp(false);
+                  onOpenBridges();
+                }}
+                className="px-4 py-2 rounded-full text-[13px] font-medium bg-[#356BF5] text-white hover:bg-[#2A5DE0] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {lang === 'fr' ? 'Ouvrir Matériel' : 'Open Hardware'}
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {sortedRegisteredDevices.map((dev) => {
+                const alreadyPlaced = placedDeviceIds.has(dev.id);
+                const cat: DeviceCategory =
+                  dev.deviceType || (dev.protocol === 'bridge' ? 'bridge' : 'strip');
+                const Icon = CATEGORY_ICONS[cat] || Lightbulb;
+                const driverMeta = DRIVERS.find((d) => d.id === dev.protocol);
+                const roomName = areas.find((a) => a.id === dev.roomId)?.name;
+
+                return (
+                  <button
+                    key={dev.id}
+                    type="button"
+                    disabled={alreadyPlaced}
+                    onClick={() => handleAddRegisteredDevice(dev)}
+                    className={`p-3.5 rounded-[18px] text-left border transition-all flex items-center justify-between gap-3 ${
+                      alreadyPlaced
+                        ? 'bg-slate-900/3 dark:bg-white/3 border-transparent opacity-60 cursor-default'
+                        : 'bg-slate-900/4 dark:bg-white/4 border-transparent hover:border-[#356BF5]/45 hover:bg-[#356BF5]/10 cursor-pointer'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-9 h-9 rounded-[12px] bg-[#356BF5]/14 text-[#356BF5] dark:text-[#86B4FF] flex items-center justify-center shrink-0">
+                        <Icon className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[13.5px] font-semibold text-slate-900 dark:text-white truncate">
+                          {dev.name}
+                        </div>
+                        <div className="text-[11.5px] text-slate-500 dark:text-slate-400 truncate flex items-center gap-1.5">
+                          <span>{driverMeta?.label || dev.protocol}</span>
+                          <span>·</span>
+                          <span className="font-mono">{dev.ip}</span>
+                          {roomName && (
+                            <>
+                              <span>·</span>
+                              <span className="inline-flex items-center gap-0.5">
+                                <Home className="w-3 h-3" />
+                                {roomName}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {alreadyPlaced ? (
+                      <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 whitespace-nowrap shrink-0">
+                        {lang === 'fr' ? 'Placé' : 'Placed'}
+                      </span>
+                    ) : (
+                      <Plus className="w-4 h-4 text-[#356BF5] dark:text-[#86B4FF] shrink-0" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
       )}
 
       {/* Room Canvas + Inspector */}
-      <div className="flex-1 grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] 2xl:grid-cols-[minmax(0,1fr)_410px] gap-6 items-stretch">
+      <div className="flex-1 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_310px] xl:grid-cols-[minmax(0,1fr)_360px] 2xl:grid-cols-[minmax(0,1fr)_410px] gap-5 lg:gap-6 items-stretch">
         <section
           ref={stageRef}
           onPointerMove={handlePointerMove}
           onPointerUp={() => setDraggingUid(null)}
           onPointerLeave={() => setDraggingUid(null)}
-          className="m3-glass rounded-[28px] relative overflow-hidden min-h-[480px] lg:min-h-[560px] h-full select-none touch-none"
+          className="m3-glass rounded-[28px] relative overflow-hidden min-h-[420px] lg:min-h-[500px] h-full select-none touch-none"
         >
           <svg
             viewBox="0 0 100 100"
@@ -709,11 +735,23 @@ export const LumiSpaceEditor: React.FC<LumiSpaceEditorProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setShowAddLamp(true)}
+                onClick={() =>
+                  sortedRegisteredDevices.length > 0
+                    ? setShowAddLamp(true)
+                    : onOpenBridges()
+                }
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-[13px] font-medium bg-[#356BF5] text-white hover:bg-[#2A5DE0] transition-colors cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
-                <span>{t('add_lamp')}</span>
+                <span>
+                  {sortedRegisteredDevices.length > 0
+                    ? lang === 'fr'
+                      ? 'Ajouter un appareil'
+                      : 'Add a device'
+                    : lang === 'fr'
+                      ? 'Configurer dans Matériel'
+                      : 'Set up in Hardware'}
+                </span>
               </button>
             </div>
           )}

@@ -189,7 +189,7 @@ export const AppUpdaterPanel: React.FC<AppUpdaterPanelProps> = ({ lang }) => {
   })();
 
   return (
-    <section className="m3-glass rounded-[32px] p-6 space-y-4">
+    <section className="m3-glass rounded-[28px] p-6 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="font-display text-[19px] font-semibold text-slate-900 dark:text-white">

@@ -396,7 +396,7 @@ export const BridgesHub: React.FC<BridgesHubProps> = ({
     return (
       <article
         key={dev.id}
-        className={`m3-glass rounded-[26px] p-5 flex flex-col justify-between gap-4 border transition-colors ${
+        className={`m3-glass rounded-[28px] p-5 flex flex-col justify-between gap-4 border transition-colors ${
           isActiveOutput
             ? 'border-[#356BF5]/45 dark:border-[#7CAEFF]/40'
             : 'border-transparent'
@@ -620,14 +620,14 @@ export const BridgesHub: React.FC<BridgesHubProps> = ({
   };
 
   return (
-    <div className="space-y-6 pb-20 lg:pb-6 w-full">
+    <div className="flex-1 flex flex-col gap-5 lg:gap-6 pb-20 lg:pb-2 w-full">
       {/* Header */}
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="font-display text-[28px] sm:text-[32px] font-semibold tracking-tight text-slate-900 dark:text-white leading-tight">
+      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="min-w-0 flex-1">
+          <h1 className="font-display text-[26px] sm:text-[30px] font-semibold tracking-tight text-slate-900 dark:text-white leading-tight">
             {t('bridges_title')}
           </h1>
-          <p className="mt-1 text-[14px] text-slate-500 dark:text-slate-400">
+          <p className="mt-1 text-[13.5px] text-slate-500 dark:text-slate-400">
             {t('bridges_sub')}
           </p>
         </div>

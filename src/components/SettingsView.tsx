@@ -100,14 +100,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   return (
-    <div className="space-y-6 pb-20 lg:pb-6">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="font-display text-[28px] sm:text-[32px] font-semibold tracking-tight text-slate-900 dark:text-white leading-tight">
+    <div className="flex-1 flex flex-col gap-5 lg:gap-6 pb-20 lg:pb-2 w-full">
+      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="min-w-0 flex-1">
+          <h1 className="font-display text-[26px] sm:text-[30px] font-semibold tracking-tight text-slate-900 dark:text-white leading-tight">
             {t('settings_title')}
           </h1>
           <p className="mt-1 text-[13.5px] text-slate-500 dark:text-slate-400">
-            LumiFlow Studio v2.0.6
+            LumiFlow Studio v2.0.9
           </p>
         </div>
 
@@ -141,8 +141,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       </header>
 
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-        <section className="m3-glass rounded-[32px] p-6 space-y-5">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 lg:gap-6 items-start">
+        <section className="m3-glass rounded-[28px] p-6 space-y-5">
           <h2 className="font-display text-[19px] font-semibold text-slate-900 dark:text-white">
             {lang === 'fr' ? 'Interface & Comportement' : 'Interface & Behavior'}
           </h2>
@@ -350,7 +350,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div className="space-y-6">
           <AppUpdaterPanel lang={lang} />
 
-          <section className="m3-glass rounded-[32px] p-6 space-y-4">
+          <section className="m3-glass rounded-[28px] p-6 space-y-4">
             <div className="flex items-center gap-4">
               <LumiFlowLogo size={54} active />
               <div className="min-w-0 flex-1">
@@ -359,7 +359,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     {t('about_title')}
                   </h2>
                   <span className="font-mono text-[12.5px] text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
-                    v2.0.8 · MIT
+                    v2.0.9 · MIT
                   </span>
                 </div>
                 <p className="mt-1 text-[13px] leading-relaxed text-slate-600 dark:text-slate-300">

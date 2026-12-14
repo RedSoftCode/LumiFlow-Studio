@@ -577,7 +577,7 @@ export default function App() {
         outputSummary={outputSummary}
       />
 
-      <main className="relative z-10 flex-1 min-w-0 min-h-screen flex flex-col px-4 sm:px-7 lg:px-9 xl:px-11 py-6 lg:py-8 w-full max-w-[1920px] mx-auto">
+      <main className="relative z-10 flex-1 min-w-0 min-h-screen flex flex-col px-4 sm:px-6 lg:px-8 xl:px-10 py-5 lg:py-7 w-full max-w-[1920px] mx-auto">
         {activeTab === 'sync' && (
           <SyncStudio
             lang={lang}
@@ -628,6 +628,7 @@ export default function App() {
             onAddLampToArea={handleAddLampToArea}
             onRemoveLampFromArea={handleRemoveLampFromArea}
             onIdentifyLamp={handleIdentifyLamp}
+            onOpenBridges={() => setActiveTab('bridges')}
           />
         )}
 

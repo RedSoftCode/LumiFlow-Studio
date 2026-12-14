@@ -34,7 +34,7 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
 
   return (
     <>
-      <aside className="hidden lg:flex flex-col w-[236px] shrink-0 h-screen sticky top-0 p-4 z-20">
+      <aside className="hidden lg:flex flex-col w-[208px] xl:w-[236px] shrink-0 h-screen sticky top-0 p-3.5 xl:p-4 z-20">
         <div className="m3-glass rounded-[28px] h-full flex flex-col p-4">
           <div className="flex items-center gap-3 px-2 pt-2 pb-6">
             <LumiFlowLogo size={40} active={running} />

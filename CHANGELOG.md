@@ -3,6 +3,11 @@
 The desktop application and the board firmware maintain independent version numbers.
 Firmware history: [`firmware/CHANGELOG.md`](firmware/CHANGELOG.md).
 
+## 2.0.9
+
+- **Espaces — registered devices only**: replaced the free-form add-light form with a picker listing only devices already registered in Matériel (prioritizing the current room, flagging already-placed devices, and offering a direct shortcut to Matériel when empty).
+- **Consistent responsive layouts across all window sizes**: unified headers (title left, actions right without awkward wrapping), breakpoints (`lg:` two-column split with compact `208px` sidebar on medium windows), card radii (`28px`), and stage heights across Synchro, Espaces, Matériel, and Réglages.
+
 ## 2.0.8
 
 - **Per-device Settings modal**: moved "Disposition autour de l’écran" (4-corner layout, LED sides, calibration tests) into each LED strip's own settings panel, and moved USB board options (5 V power budget, color order, Wi-Fi/MQTT, firmware updates) into each USB device's settings panel.
