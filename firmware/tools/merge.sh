@@ -3,6 +3,10 @@
 set -e
 cd "$(dirname "$0")/.."
 boot_app0="${PLATFORMIO_CORE_DIR:-$HOME/.platformio}/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin"
+if [ ! -f "$boot_app0" ]; then
+  boot_app0="$(find "${PLATFORMIO_CORE_DIR:-$HOME/.platformio}/packages" -name boot_app0.bin 2>/dev/null | head -n 1)"
+fi
+[ -f "$boot_app0" ] || { echo "boot_app0.bin not found" >&2; exit 1; }
 
 merge() { # env chip bootloader-offset output-name
   build=.pio/build/$1

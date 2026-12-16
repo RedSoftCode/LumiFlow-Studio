@@ -8,6 +8,11 @@
 #include <ArduinoJson.h>
 #include <esp_now.h>
 #include <esp_wifi.h>
+#include <esp_idf_version.h>
+
+#ifdef LF_MATTER
+#include <Matter.h>
+#endif
 
 #include "lf_power.h"
 #include "lf_protocol.h"
@@ -70,10 +75,82 @@ static bool ledsDirty = false;
 static uint32_t ledsDirtySince = 0;
 static bool statusLed = false;
 
-// État Home Assistant (utilisé quand l'Ambilight USB est inactif)
+// État Home Assistant / Matter (utilisé quand l'Ambilight USB est inactif)
 static bool haState = false;
 static uint8_t haBrightness = 180;
 static uint8_t haR = 255, haG = 180, haB = 80;
+
+#ifdef LF_MATTER
+// 100% local Matter Color Light (Google Home / Apple Home / Alexa over local Wi-Fi)
+static MatterColorLight matterLight;
+static bool matterStarted = false;
+static volatile bool matterDirty = false;
+static volatile bool matterOn = false;
+static volatile uint8_t matterR = 255, matterG = 180, matterB = 80;
+
+static bool onMatterChange(bool state, espHsvColor_t colorHSV) {
+  espRgbColor_t rgb = espHsvColorToRgbColor(colorHSV);
+  matterOn = state;
+  matterR = rgb.r;
+  matterG = rgb.g;
+  matterB = rgb.b;
+  matterDirty = true;
+  return true;
+}
+
+static String matterQrPayload() {
+  if (!matterStarted) return "";
+  String url = Matter.getOnboardingQRCodeUrl();
+  int idx = url.indexOf("data=");
+  String raw = idx >= 0 ? url.substring(idx + 5) : url;
+  int amp = raw.indexOf('&');
+  if (amp >= 0) raw = raw.substring(0, amp);
+  // Decode %XX sequences (e.g. MT%3A... -> MT:...)
+  String out;
+  out.reserve(raw.length());
+  for (size_t i = 0; i < raw.length(); i++) {
+    if (raw[i] == '%' && i + 2 < raw.length()) {
+      auto hex = [](char c) -> int {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'A' && c <= 'F') return 10 + c - 'A';
+        if (c >= 'a' && c <= 'f') return 10 + c - 'a';
+        return -1;
+      };
+      int hi = hex(raw[i + 1]);
+      int lo = hex(raw[i + 2]);
+      if (hi >= 0 && lo >= 0) {
+        out += char((hi << 4) | lo);
+        i += 2;
+        continue;
+      }
+    }
+    out += raw[i];
+  }
+  return out;
+}
+
+static void startMatterIfReady() {
+  if (matterStarted || paired || wifiSsid.isEmpty()) return;
+  if (WiFi.status() != WL_CONNECTED) return;
+  matterLight.begin(haState, {0, 254, 180});
+  matterLight.onChange(onMatterChange);
+  Matter.begin();
+  matterStarted = true;
+}
+
+static void matterTick() {
+  startMatterIfReady();
+  if (!matterDirty) return;
+  matterDirty = false;
+  haState = matterOn;
+  haR = matterR;
+  haG = matterG;
+  haB = matterB;
+  haBrightness = 255;
+  if (!isUsbActive()) applyHaLight();
+  publishHaState();
+}
+#endif
 
 // Radio lamp (paired with a bridge)
 static bool paired = false, pairing = false;
@@ -152,12 +229,27 @@ static void loadConfig() {
 
 static void sendInfo() {
   String ip = WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : "";
+  bool mEnabled = false;
+  bool mPaired = false;
+  String mCode;
+  String mQr;
+  #ifdef LF_MATTER
+  mEnabled = matterStarted;
+  if (matterStarted) {
+    mPaired = Matter.isDeviceCommissioned();
+    if (!mPaired) {
+      mCode = Matter.getManualPairingCode();
+      mQr = matterQrPayload();
+    }
+  }
+  #endif
   Serial.printf(
     "LF {\"role\":\"lamp\",\"fw\":\"%s\",\"proto\":%d,\"board\":\"%s\",\"leds\":%u,"
     "\"pin\":%u,\"order\":\"%s\",\"max_ma\":%u,\"idle_ms\":%u,\"dropped\":%lu,"
     "\"wifi\":%s,\"mqtt\":%s,\"ip\":\"%s\",\"segments\":%u,\"paired\":%s,\"pairing\":%s,"
     "\"lamp_id\":%u,\"channel\":%u,\"sync\":%s,\"has_ssid\":%s,\"has_wifi_pass\":%s,"
-    "\"has_mqtt_host\":%s,\"has_mqtt_user\":%s,\"has_mqtt_pass\":%s}\n",
+    "\"has_mqtt_host\":%s,\"has_mqtt_user\":%s,\"has_mqtt_pass\":%s,"
+    "\"matter\":%s,\"matter_paired\":%s,\"matter_code\":\"%s\",\"matter_qr\":\"%s\"}\n",
     LF_FW_VERSION, LF_PROTO_VERSION, LF_BOARD, (unsigned)cfg.leds, (unsigned)cfg.pin,
                 ORDERS[cfg.order].name, (unsigned)cfg.maxMa, (unsigned)cfg.idleMs,
                 (unsigned long)parser.dropped(), WiFi.status() == WL_CONNECTED ? "true" : "false",
@@ -166,7 +258,9 @@ static void sendInfo() {
                 (unsigned)radioChannel, isUsbActive() ? "true" : "false",
                 wifiSsid.isEmpty() ? "false" : "true", wifiPass.isEmpty() ? "false" : "true",
                 mqttHost.isEmpty() ? "false" : "true", mqttUser.isEmpty() ? "false" : "true",
-                mqttPass.isEmpty() ? "false" : "true");
+                mqttPass.isEmpty() ? "false" : "true",
+                mEnabled ? "true" : "false", mPaired ? "true" : "false",
+                mCode.c_str(), mQr.c_str());
 }
 
 static void sendError(const char *what) { Serial.printf("LF {\"error\":\"%s\"}\n", what); }
@@ -384,6 +478,16 @@ static void networkTick() {
 
 // ------------------------------------------------------------------ radio lamp
 
+#if ESP_IDF_VERSION_MAJOR >= 5
+static void onRadio(const esp_now_recv_info_t *info, const uint8_t *data, int len) {
+  if (!info || !rxQueue || len <= 0 || len > int(R::MAX_PACKET)) return;
+  RxPacket p;
+  memcpy(p.mac, info->src_addr, 6);
+  p.len = uint8_t(len);
+  memcpy(p.data, data, len);
+  xQueueSend(rxQueue, &p, 0);
+}
+#else
 static void onRadio(const uint8_t *mac, const uint8_t *data, int len) {
   if (!rxQueue || len <= 0 || len > int(R::MAX_PACKET)) return;
   RxPacket p;
@@ -392,6 +496,7 @@ static void onRadio(const uint8_t *mac, const uint8_t *data, int len) {
   memcpy(p.data, data, len);
   xQueueSend(rxQueue, &p, 0);
 }
+#endif
 
 static void addPeer(const uint8_t *mac) {
   if (esp_now_is_peer_exist(mac)) return;
@@ -685,6 +790,17 @@ static void handleControl() {
               sendInfo();
               restartSoon();
               break;
+            case lf::CMD_MATTER_RESET:
+              #ifdef LF_MATTER
+              if (matterStarted) {
+                Matter.decommission();
+              }
+              sendInfo();
+              restartSoon();
+              #else
+              sendError("matter not supported on this board");
+              #endif
+              break;
             case lf::CMD_RESET:
               prefs.clear();
               cfg = DEFAULTS;
@@ -782,6 +898,9 @@ void loop() {
   pairingTick();
   buttonTick();
   networkTick();
+  #ifdef LF_MATTER
+  matterTick();
+  #endif
   statusTick();
 
   if (ledsDirty && millis() - ledsDirtySince > 3000) {

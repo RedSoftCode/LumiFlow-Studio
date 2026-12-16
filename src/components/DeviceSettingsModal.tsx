@@ -1,16 +1,20 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
 import {
   AlertTriangle,
   Check,
+  Copy,
   Cpu,
   Download,
   Home,
   Lamp,
   Lightbulb,
   Network,
+  QrCode,
   Radio,
   RotateCcw,
   RotateCw,
+  ShieldCheck,
   Sliders,
   Sparkles,
   Sun,
@@ -103,6 +107,7 @@ interface DeviceSettingsModalProps {
   onChangeMode: (m: SyncMode) => void;
   onEnsureRunning: () => void;
   onPauseAndScan: () => void;
+  onRescanUsb: () => void;
   onFlashDevice: () => void;
 }
 
@@ -132,14 +137,63 @@ export const DeviceSettingsModal: React.FC<DeviceSettingsModalProps> = ({
   onChangeMode,
   onEnsureRunning,
   onPauseAndScan,
+  onRescanUsb,
   onFlashDevice,
 }) => {
   const t = (k: string) => TRANSLATIONS[lang][k] || k;
   const desktopMode = isTauriDesktop();
 
+  const [wifiPass, setWifiPass] = useState('');
+  const [mqttPass, setMqttPass] = useState('');
   const [netSavedToast, setNetSavedToast] = useState(false);
   const [netPushBusy, setNetPushBusy] = useState(false);
   const [netPushError, setNetPushError] = useState<string | null>(null);
+  const [matterResetBusy, setMatterResetBusy] = useState(false);
+  const [matterResetErr, setMatterResetErr] = useState<string | null>(null);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [freshMatter, setFreshMatter] = useState<{
+    wifi?: boolean;
+    ip?: string;
+    matter?: boolean;
+    matter_paired?: boolean;
+    matter_code?: string;
+    matter_qr?: string;
+  } | null>(null);
+
+  const effectiveWifi = freshMatter?.wifi ?? liveUsb?.wifi ?? false;
+  const effectiveIp = freshMatter?.ip ?? liveUsb?.ip ?? '';
+  const effectiveMatter = freshMatter?.matter ?? liveUsb?.matter ?? false;
+  const effectiveMatterPaired =
+    freshMatter?.matter_paired ?? liveUsb?.matter_paired ?? false;
+  const effectiveMatterCode =
+    freshMatter?.matter_code || liveUsb?.matter_code || '';
+  const effectiveMatterQr =
+    freshMatter?.matter_qr || liveUsb?.matter_qr || '';
+
+  // Render Matter QR code 100% locally in-browser (zero external requests, zero telemetry)
+  useEffect(() => {
+    if (!effectiveMatterQr) {
+      setQrDataUrl('');
+      return;
+    }
+    let alive = true;
+    QRCode.toDataURL(effectiveMatterQr, {
+      width: 196,
+      margin: 2,
+      errorCorrectionLevel: 'M',
+      color: { dark: '#0B0E17', light: '#FFFFFF' },
+    })
+      .then((url) => {
+        if (alive) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (alive) setQrDataUrl('');
+      });
+    return () => {
+      alive = false;
+    };
+  }, [effectiveMatterQr]);
 
   const driverMeta = DRIVERS.find((d) => d.id === device.protocol);
   const deviceType: DeviceCategory =
@@ -211,21 +265,72 @@ export const DeviceSettingsModal: React.FC<DeviceSettingsModalProps> = ({
         'order',
         COLOR_ORDER_INDEX[settings.colorOrder] ?? 0
       );
-      if (settings.wifiSsid.trim() || settings.mqttHost.trim()) {
-        await tauriBridge.lampNetwork({
+      if (
+        settings.wifiSsid.trim() ||
+        wifiPass ||
+        settings.mqttHost.trim() ||
+        mqttPass
+      ) {
+        const netRes = await tauriBridge.lampNetwork({
           port: lamp.port,
           wifiSsid: settings.wifiSsid,
+          wifiPass: wifiPass || undefined,
           mqttHost: settings.mqttHost,
           mqttPort: settings.mqttPort,
           mqttUser: settings.mqttUser,
+          mqttPass: mqttPass || undefined,
         });
+        setFreshMatter({
+          wifi: netRes.wifi,
+          ip: netRes.ip,
+          matter: netRes.matter,
+          matter_paired: netRes.matter_paired,
+          matter_code: netRes.matter_code,
+          matter_qr: netRes.matter_qr,
+        });
+        setWifiPass('');
+        setMqttPass('');
       }
       setNetSavedToast(true);
       setTimeout(() => setNetSavedToast(false), 2200);
+      onRescanUsb();
     } catch (err) {
       setNetPushError(err instanceof Error ? err.message : String(err));
     } finally {
       setNetPushBusy(false);
+    }
+  };
+
+  const handleMatterReset = async () => {
+    if (!desktopMode || !currentIp.trim() || matterResetBusy) return;
+    setMatterResetErr(null);
+    setMatterResetBusy(true);
+    try {
+      const res = await tauriBridge.lampMatterReset(currentIp.trim());
+      setFreshMatter({
+        wifi: res.wifi,
+        ip: res.ip,
+        matter: res.matter,
+        matter_paired: res.matter_paired,
+        matter_code: res.matter_code,
+        matter_qr: res.matter_qr,
+      });
+      onRescanUsb();
+    } catch (err) {
+      setMatterResetErr(err instanceof Error ? err.message : String(err));
+    } finally {
+      setMatterResetBusy(false);
+    }
+  };
+
+  const handleCopyMatterCode = async () => {
+    if (!effectiveMatterCode) return;
+    try {
+      await navigator.clipboard.writeText(effectiveMatterCode);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 1800);
+    } catch {
+      // Clipboard unavailable
     }
   };
 
@@ -952,7 +1057,7 @@ export const DeviceSettingsModal: React.FC<DeviceSettingsModalProps> = ({
                 <div className="text-[13px] font-medium text-slate-800 dark:text-slate-100">
                   {t('usb_net_title')}
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <label className="space-y-1">
                     <span className="text-[12px] text-slate-500 dark:text-slate-400">
                       Wi-Fi (2,4 GHz)
@@ -970,6 +1075,31 @@ export const DeviceSettingsModal: React.FC<DeviceSettingsModalProps> = ({
                     />
                   </label>
 
+                  <label className="space-y-1">
+                    <span className="text-[12px] text-slate-500 dark:text-slate-400">
+                      {lang === 'fr'
+                        ? 'Mot de passe Wi-Fi (stocké sur la carte)'
+                        : 'Wi-Fi password (stored on board)'}
+                    </span>
+                    <input
+                      type="password"
+                      value={wifiPass}
+                      onChange={(e) => setWifiPass(e.target.value)}
+                      placeholder={
+                        liveUsb?.stored?.wifi_pass
+                          ? lang === 'fr'
+                            ? '•••••••• (déjà enregistré)'
+                            : '•••••••• (already saved)'
+                          : lang === 'fr'
+                            ? 'Mot de passe Wi-Fi'
+                            : 'Wi-Fi password'
+                      }
+                      className="w-full px-3 py-2 rounded-[12px] bg-slate-900/5 dark:bg-white/6 text-[13px] text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#4C8DFF]"
+                    />
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <label className="space-y-1">
                     <span className="text-[12px] text-slate-500 dark:text-slate-400">
                       {lang === 'fr'
@@ -1013,6 +1143,25 @@ export const DeviceSettingsModal: React.FC<DeviceSettingsModalProps> = ({
                       />
                     </div>
                   </label>
+
+                  <label className="space-y-1">
+                    <span className="text-[12px] text-slate-500 dark:text-slate-400">
+                      {lang === 'fr' ? 'Mot de passe MQTT' : 'MQTT password'}
+                    </span>
+                    <input
+                      type="password"
+                      value={mqttPass}
+                      onChange={(e) => setMqttPass(e.target.value)}
+                      placeholder={
+                        liveUsb?.stored?.mqtt_pass
+                          ? '••••••••'
+                          : lang === 'fr'
+                            ? 'Optionnel'
+                            : 'Optional'
+                      }
+                      className="w-full px-3 py-2 rounded-[12px] bg-slate-900/5 dark:bg-white/6 text-[13px] text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#4C8DFF]"
+                    />
+                  </label>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -1041,6 +1190,186 @@ export const DeviceSettingsModal: React.FC<DeviceSettingsModalProps> = ({
                     )}
                   </button>
                 </div>
+              </div>
+
+              {/* 100% Local Google Home / Matter Integration */}
+              <div className="rounded-[22px] bg-slate-900/4 dark:bg-white/4 border border-slate-900/8 dark:border-white/8 p-4 sm:p-5 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <div className="w-9 h-9 rounded-[12px] bg-emerald-500/14 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                      <ShieldCheck className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h4 className="font-display text-[15px] font-semibold text-slate-900 dark:text-white">
+                        {lang === 'fr'
+                          ? 'Google Home · Matter (100 % local)'
+                          : 'Google Home · Matter (100% local)'}
+                      </h4>
+                      <p className="text-[12px] text-slate-500 dark:text-slate-400">
+                        {lang === 'fr'
+                          ? 'Contrôle vocal et couleur sur votre réseau Wi-Fi local — sans cloud tiers ni télémétrie.'
+                          : 'Local voice & color control over your Wi-Fi — zero third-party cloud or telemetry.'}
+                      </p>
+                    </div>
+                  </div>
+
+                  {effectiveMatter && (
+                    <span
+                      className={`text-[11.5px] font-medium px-2.5 py-1 rounded-full shrink-0 ${
+                        effectiveMatterPaired
+                          ? 'bg-emerald-500/16 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-[#356BF5]/15 text-[#255BE6] dark:text-[#96BCFF]'
+                      }`}
+                    >
+                      {effectiveMatterPaired
+                        ? lang === 'fr'
+                          ? 'Appairée'
+                          : 'Paired'
+                        : lang === 'fr'
+                          ? 'Prête à appairer'
+                          : 'Ready to pair'}
+                    </span>
+                  )}
+                </div>
+
+                {!desktopMode ? (
+                  <p className="text-[12.5px] text-slate-500 dark:text-slate-400">
+                    {lang === 'fr'
+                      ? 'L’appairage Matter USB est disponible dans l’application Windows ou Linux.'
+                      : 'USB Matter setup is available in the Windows or Linux desktop app.'}
+                  </p>
+                ) : usbBusy && isActiveOutput && !freshMatter ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] bg-amber-500/12 px-3.5 py-2.5 text-[12.5px] text-amber-700 dark:text-amber-300">
+                    <span>
+                      {lang === 'fr'
+                        ? 'Mettez la synchro en veille pour lire l’état Matter et le QR code de la carte.'
+                        : 'Pause sync to read Matter status and QR code from the board.'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={onPauseAndScan}
+                      className="px-3 py-1 rounded-full text-[12px] font-medium bg-amber-500/20 hover:bg-amber-500/30 cursor-pointer whitespace-nowrap"
+                    >
+                      {lang === 'fr' ? 'Mettre en veille & lire' : 'Pause & read'}
+                    </button>
+                  </div>
+                ) : liveUsb && liveUsb.kind === 'lamp' && liveUsb.update && !effectiveMatter ? (
+                  <div className="text-[12.5px] text-slate-600 dark:text-slate-300 space-y-1">
+                    <p>
+                      {lang === 'fr'
+                        ? `Mettez à jour votre carte vers le firmware v${bundledFw || '0.5.0'} (bouton ci-dessus) pour activer Matter natif.`
+                        : `Update your board to firmware v${bundledFw || '0.5.0'} (button above) to enable native Matter.`}
+                    </p>
+                  </div>
+                ) : !effectiveWifi ? (
+                  <p className="text-[12.5px] text-slate-600 dark:text-slate-300">
+                    {lang === 'fr'
+                      ? '1. Renseignez votre réseau Wi-Fi 2,4 GHz et son mot de passe juste au-dessus, puis cliquez sur « Envoyer à la carte USB ». Dès la connexion Wi-Fi établie, le QR code Matter s’affichera ici.'
+                      : '1. Enter your 2.4 GHz Wi-Fi name and password above, then click "Apply to USB board". Once connected to Wi-Fi, the local Matter QR code will appear here.'}
+                  </p>
+                ) : effectiveMatterPaired ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="text-[12.5px] text-slate-600 dark:text-slate-300">
+                      {lang === 'fr'
+                        ? `Connectée en local sur ${effectiveIp || 'Wi-Fi'}. L’Ambilight USB garde la priorité quand le PC synchronise.`
+                        : `Connected locally at ${effectiveIp || 'Wi-Fi'}. USB Ambilight keeps priority while syncing.`}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={matterResetBusy}
+                      onClick={() => void handleMatterReset()}
+                      className="px-3.5 py-1.5 rounded-full text-[12px] font-medium bg-rose-500/12 text-rose-600 dark:text-rose-300 hover:bg-rose-500/20 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                    >
+                      {matterResetBusy
+                        ? lang === 'fr'
+                          ? 'Réinitialisation…'
+                          : 'Resetting…'
+                        : lang === 'fr'
+                          ? 'Réinitialiser l’appairage Matter'
+                          : 'Reset Matter pairing'}
+                    </button>
+                  </div>
+                ) : effectiveMatter ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-[auto_minmax(0,1fr)] gap-4 items-center">
+                    <div className="bg-white rounded-[16px] p-2.5 w-fit mx-auto sm:mx-0 shadow-sm">
+                      {qrDataUrl ? (
+                        <img
+                          src={qrDataUrl}
+                          alt="Matter QR Code"
+                          className="w-[152px] h-[152px] block"
+                        />
+                      ) : (
+                        <div className="w-[152px] h-[152px] flex items-center justify-center text-slate-400">
+                          <QrCode className="w-10 h-10" />
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="space-y-2.5 text-[12.5px] text-slate-600 dark:text-slate-300">
+                      {effectiveMatterCode && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[12px] text-slate-500 dark:text-slate-400">
+                            {lang === 'fr' ? 'Code manuel :' : 'Manual code:'}
+                          </span>
+                          <code className="px-2.5 py-1 rounded-[10px] bg-slate-900/8 dark:bg-white/10 font-mono text-[13.5px] font-semibold text-slate-900 dark:text-white tracking-wider">
+                            {effectiveMatterCode}
+                          </code>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyMatterCode()}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11.5px] font-medium bg-slate-900/6 dark:bg-white/8 hover:bg-slate-900/12 dark:hover:bg-white/14 cursor-pointer"
+                          >
+                            {copiedCode ? (
+                              <Check className="w-3 h-3 text-emerald-500" />
+                            ) : (
+                              <Copy className="w-3 h-3" />
+                            )}
+                            <span>
+                              {copiedCode
+                                ? lang === 'fr'
+                                  ? 'Copié'
+                                  : 'Copied'
+                                : lang === 'fr'
+                                  ? 'Copier'
+                                  : 'Copy'}
+                            </span>
+                          </button>
+                        </div>
+                      )}
+
+                      <ol className="list-decimal list-inside space-y-1 text-[12px] leading-relaxed">
+                        <li>
+                          {lang === 'fr'
+                            ? `Carte connectée au Wi-Fi (${effectiveIp || 'IP locale'}). Ouvrez Google Home sur le même Wi-Fi → Appareils → + Ajouter → Appareil compatible Matter.`
+                            : `Board on Wi-Fi (${effectiveIp || 'local IP'}). Open Google Home on the same Wi-Fi → Devices → + Add → Matter-enabled device.`}
+                        </li>
+                        <li>
+                          {lang === 'fr'
+                            ? 'Scannez ce QR code généré localement (ou saisissez le code manuel).'
+                            : 'Scan this locally generated QR code (or enter the manual code).'}
+                        </li>
+                        <li>
+                          {lang === 'fr'
+                            ? 'Note Google Home (appareil DIY) : si Google indique « appareil non certifié », créez une fois un projet gratuit dans Google Home Developer Console (Test VID 0xFFF1) sur votre compte Google.'
+                            : 'Google Home DIY note: if prompted about uncertified hardware, create a one-time free test project in Google Home Developer Console (Test VID 0xFFF1) on your Google account.'}
+                        </li>
+                      </ol>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-[12.5px] text-slate-500 dark:text-slate-400">
+                    {lang === 'fr'
+                      ? 'Wi-Fi connecté — cliquez sur « Scanner USB » pour rafraîchir le QR code Matter.'
+                      : 'Wi-Fi connected — click "Scan USB" to refresh the Matter QR code.'}
+                  </p>
+                )}
+
+                {matterResetErr && (
+                  <div className="flex items-center gap-1.5 text-[12px] text-rose-500">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{matterResetErr}</span>
+                  </div>
+                )}
               </div>
             </section>
           )}

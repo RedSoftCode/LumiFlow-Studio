@@ -2,6 +2,11 @@
 
 The firmware has its own version, independent from the desktop app's. Tags: `firmware-vX.Y.Z`.
 
+## 0.5.0
+
+- **100% local Matter Color Light (`lamp_s2mini`)**: built with Arduino-ESP32 v3 (`pioarduino`) and `huge_app.csv` to expose the strip natively over local Wi-Fi as a Matter Extended Color Light (ON/OFF, brightness, RGB color) for Google Home, Apple Home, and Alexa — zero cloud, zero telemetry. USB Ambilight always retains priority when active.
+- Extended `LF` info JSON with `matter`, `matter_paired`, `matter_code`, and `matter_qr` (`MT:...`), and added command `CMD_MATTER_RESET` (8) to decommission Matter fabrics.
+
 ## 0.4.1
 
 - Home Assistant: a second entity on the same device, **Synchro Ambilight** (binary sensor,

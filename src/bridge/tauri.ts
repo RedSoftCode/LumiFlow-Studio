@@ -102,6 +102,10 @@ export interface TauriUsbBoard {
     mqtt_user: boolean;
     mqtt_pass: boolean;
   } | null;
+  matter?: boolean;
+  matter_paired?: boolean;
+  matter_code?: string;
+  matter_qr?: string;
 }
 
 export interface TauriLampScanResult {
@@ -242,7 +246,16 @@ export const tauriBridge = {
     mqttUser?: string;
     mqttPass?: string;
   }) =>
-    invoke<{ port: string; wifi: boolean; mqtt: boolean; ip: string }>('lamp_network', {
+    invoke<{
+      port: string;
+      wifi: boolean;
+      mqtt: boolean;
+      ip: string;
+      matter?: boolean;
+      matter_paired?: boolean;
+      matter_code?: string;
+      matter_qr?: string;
+    }>('lamp_network', {
       port: payload.port,
       wifi_ssid: payload.wifiSsid || null,
       wifi_pass: payload.wifiPass || null,
@@ -253,6 +266,16 @@ export const tauriBridge = {
     }),
   lampNetworkProgress: () =>
     invoke<{ done: number; total: number }>('lamp_network_progress'),
+  lampMatterReset: (port: string) =>
+    invoke<{
+      port: string;
+      wifi: boolean;
+      ip: string;
+      matter?: boolean;
+      matter_paired?: boolean;
+      matter_code?: string;
+      matter_qr?: string;
+    }>('lamp_matter_reset', { port }),
 
   appUpdateCheck: () => invoke<TauriUpdateCheckResult>('app_update_check'),
   appUpdateProgress: () => invoke<number>('app_update_progress'),

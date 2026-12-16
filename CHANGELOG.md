@@ -3,6 +3,11 @@
 The desktop application and the board firmware maintain independent version numbers.
 Firmware history: [`firmware/CHANGELOG.md`](firmware/CHANGELOG.md).
 
+## 2.1.0
+
+- **100% local Google Home / Matter integration (zero telemetry)**: bundled ESP32-S2 firmware `0.5.0` with native `MatterColorLight` over local Wi-Fi (On-Network Commissioning — works with Google Home, Apple Home, and Alexa with zero third-party cloud or telemetry).
+- **Offline Matter QR code & Wi-Fi setup in Device Settings**: added Wi-Fi & MQTT password fields (stored directly on the board's NVS, never in browser storage), offline locally-rendered Matter QR code + 11-digit manual pairing code, and 1-click Matter pairing reset (`CMD_MATTER_RESET`).
+
 ## 2.0.9
 
 - **Espaces — registered devices only**: replaced the free-form add-light form with a picker listing only devices already registered in Matériel (prioritizing the current room, flagging already-placed devices, and offering a direct shortcut to Matériel when empty).

@@ -12,6 +12,8 @@ pub const CMD_RESET: u8 = 3;
 pub const CMD_BOOTLOADER: u8 = 4;
 /// Saves one text setting, then restarts the board (firmware 0.3.0+).
 pub const CMD_SET_STR: u8 = 5;
+/// Decommissions the local Matter fabric and restarts the board (firmware 0.5.0+).
+pub const CMD_MATTER_RESET: u8 = 8;
 
 pub const KEY_PIN: u8 = 1;
 pub const KEY_ORDER: u8 = 2;
@@ -55,6 +57,14 @@ pub struct LampInfo {
     pub sync: bool,
     /// Which network settings are stored in the board (firmware 0.4.1+; `None` on older ones).
     pub stored: Option<StoredNet>,
+    /// Local Matter stack active on Wi-Fi (firmware 0.5.0+, ESP32-S2).
+    pub matter: bool,
+    /// Commissioned into a Matter controller (Google Home, Apple Home, etc.).
+    pub matter_paired: bool,
+    /// 11-digit manual Matter pairing code (when uncommissioned).
+    pub matter_code: String,
+    /// Raw Matter QR payload `MT:...` (rendered offline in UI, zero telemetry).
+    pub matter_qr: String,
 }
 
 /// Which Wi-Fi / MQTT settings a board has stored. The values themselves never leave the board.
@@ -145,6 +155,10 @@ pub fn parse_info(answer: &str) -> Result<LampInfo, String> {
             mqtt_user: flag("has_mqtt_user"),
             mqtt_pass: flag("has_mqtt_pass"),
         }),
+        matter: flag("matter"),
+        matter_paired: flag("matter_paired"),
+        matter_code: text("matter_code"),
+        matter_qr: text("matter_qr"),
     };
     if info.fw.is_empty() {
         return Err("the board did not say which firmware it runs".into());
@@ -216,6 +230,15 @@ pub fn set_str_frame(key: u8, value: &str) -> Result<Vec<u8>, String> {
 pub fn set_str(port: &mut dyn Port, key: u8, value: &str) -> Result<LampInfo, String> {
     let frame = set_str_frame(key, value)?;
     parse_info(&ask(port, &frame, Duration::from_secs(2))?)
+}
+
+/// Resets Matter commissioning on the board so it can be paired again.
+pub fn matter_reset(port: &mut dyn Port) -> Result<LampInfo, String> {
+    parse_info(&ask(
+        port,
+        &control_frame(CMD_MATTER_RESET, &[]),
+        Duration::from_secs(3),
+    )?)
 }
 
 /// Is version `a` (like "0.2.0") more recent than `b`? Unreadable parts count as 0.

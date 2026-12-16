@@ -964,6 +964,7 @@ export const BridgesHub: React.FC<BridgesHubProps> = ({
           onChangeMode={onChangeMode}
           onEnsureRunning={onEnsureRunning}
           onPauseAndScan={handlePauseAndScan}
+          onRescanUsb={() => void scanUsbBoards()}
           onFlashDevice={() =>
             void handleFlashDevice(
               modalDevice.ip,

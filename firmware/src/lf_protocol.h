@@ -23,6 +23,7 @@ const uint8_t CMD_BOOTLOADER = 4; // no payload; restart into the chip's loader
 const uint8_t CMD_SET_STR = 5;    // payload: key, utf-8 bytes (Wi-Fi / MQTT)
 const uint8_t CMD_PAIR = 6;       // no payload; look for a bridge in pairing mode (2 minutes)
 const uint8_t CMD_UNPAIR = 7;     // no payload; forget the bridge (back to USB / Wi-Fi mode)
+const uint8_t CMD_MATTER_RESET = 8; // no payload; decommission Matter fabric and restart
 
 const uint8_t KEY_PIN = 1;        // GPIO of the strip's data line
 const uint8_t KEY_ORDER = 2;      // color order, index in "GRB RGB BRG RBG GBR BGR"

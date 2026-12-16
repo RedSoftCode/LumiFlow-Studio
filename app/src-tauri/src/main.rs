@@ -375,6 +375,10 @@ fn board_json(port: &PortInfo, board: &lamp::Board) -> Value {
             })),
             "network": !lamp::newer("0.3.1", &i.fw),
             "update": !LAMP_IMAGE.is_empty() && i.board == "s2mini" && lamp::newer(LAMP_FW_VERSION, &i.fw),
+            "matter": i.matter,
+            "matter_paired": i.matter_paired,
+            "matter_code": i.matter_code,
+            "matter_qr": i.matter_qr,
         }),
         lamp::Board::Loader => json!({"port": port.path, "kind": "new"}),
         lamp::Board::Other => json!({"port": port.path, "kind": "other"}),
@@ -533,7 +537,8 @@ fn lamp_network(
     let mut i = lamp::hello(&mut tty)?;
     for _ in 0..25 {
         let wants_mqtt = i.stored.map_or(true, |n| n.mqtt_ready());
-        if i.wifi && (i.mqtt || !wants_mqtt) {
+        let matter_ready = i.matter || lamp::newer("0.5.0", &i.fw);
+        if i.wifi && (i.mqtt || !wants_mqtt) && matter_ready {
             break;
         }
         sleep(Duration::from_secs(1));
@@ -543,7 +548,35 @@ fn lamp_network(
         "ssid": n.ssid, "wifi_pass": n.wifi_pass, "mqtt_host": n.mqtt_host,
         "mqtt_user": n.mqtt_user, "mqtt_pass": n.mqtt_pass
     }));
-    Ok(json!({"port": path, "wifi": i.wifi, "mqtt": i.mqtt, "ip": i.ip, "stored": stored}))
+    Ok(json!({
+        "port": path, "wifi": i.wifi, "mqtt": i.mqtt, "ip": i.ip, "stored": stored,
+        "matter": i.matter, "matter_paired": i.matter_paired,
+        "matter_code": i.matter_code, "matter_qr": i.matter_qr
+    }))
+}
+
+/// Resets the board's local Matter fabric so it can be paired to Google Home / Apple Home again.
+#[tauri::command(async)]
+fn lamp_matter_reset(state: State<'_, AppState>, port: String) -> Result<Value, String> {
+    use std::thread::sleep;
+    use std::time::Duration;
+
+    if serial_busy(&state) {
+        return Err("Stop the sync first.".into());
+    }
+    let mut tty = Tty::open(&port).map_err(|e| e.to_string())?;
+    lamp::matter_reset(&mut tty)?;
+    drop(tty);
+    sleep(Duration::from_millis(1500));
+    if let Some((p, lamp::Board::Lamp(i))) = lamp::wait_for(false, Duration::from_secs(12)) {
+        Ok(json!({
+            "port": p.path, "wifi": i.wifi, "ip": i.ip,
+            "matter": i.matter, "matter_paired": i.matter_paired,
+            "matter_code": i.matter_code, "matter_qr": i.matter_qr
+        }))
+    } else {
+        Ok(json!({"port": port, "matter": false, "matter_paired": false, "matter_code": "", "matter_qr": ""}))
+    }
 }
 
 #[tauri::command]
@@ -816,6 +849,7 @@ fn main() {
             lamp_install,
             lamp_network,
             lamp_network_progress,
+            lamp_matter_reset,
             app_update_check,
             app_update_progress,
             app_update_install,
