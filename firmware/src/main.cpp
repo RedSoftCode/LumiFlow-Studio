@@ -3,6 +3,9 @@
 #include <Arduino.h>
 #include <Adafruit_NeoPixel.h>
 #include <Preferences.h>
+#ifdef LF_MATTER
+#include <Network.h>
+#endif
 #include <WiFi.h>
 #include <PubSubClient.h>
 #include <ArduinoJson.h>
@@ -80,10 +83,12 @@ static bool haState = false;
 static uint8_t haBrightness = 180;
 static uint8_t haR = 255, haG = 180, haB = 80;
 
-#ifdef LF_MATTER
+#if defined(LF_MATTER) && defined(CONFIG_ESP_MATTER_ENABLE_DATA_MODEL)
 // 100% local Matter Color Light (Google Home / Apple Home / Alexa over local Wi-Fi)
 static MatterColorLight matterLight;
 static bool matterStarted = false;
+static bool matterAttempted = false;
+static uint32_t matterWifiUpAt = 0;
 static volatile bool matterDirty = false;
 static volatile bool matterOn = false;
 static volatile uint8_t matterR = 255, matterG = 180, matterB = 80;
@@ -127,28 +132,6 @@ static String matterQrPayload() {
     out += raw[i];
   }
   return out;
-}
-
-static void startMatterIfReady() {
-  if (matterStarted || paired || wifiSsid.isEmpty()) return;
-  if (WiFi.status() != WL_CONNECTED) return;
-  matterLight.begin(haState, {0, 254, 180});
-  matterLight.onChange(onMatterChange);
-  Matter.begin();
-  matterStarted = true;
-}
-
-static void matterTick() {
-  startMatterIfReady();
-  if (!matterDirty) return;
-  matterDirty = false;
-  haState = matterOn;
-  haR = matterR;
-  haG = matterG;
-  haB = matterB;
-  haBrightness = 255;
-  if (!isUsbActive()) applyHaLight();
-  publishHaState();
 }
 #endif
 
@@ -233,7 +216,7 @@ static void sendInfo() {
   bool mPaired = false;
   String mCode;
   String mQr;
-  #ifdef LF_MATTER
+  #if defined(LF_MATTER) && defined(CONFIG_ESP_MATTER_ENABLE_DATA_MODEL)
   mEnabled = matterStarted;
   if (matterStarted) {
     mPaired = Matter.isDeviceCommissioned();
@@ -441,6 +424,9 @@ static void mqttCallback(char *topic, byte *payload, unsigned int length) {
 static void startNetwork() {
   if (paired || wifiSsid.isEmpty()) return; // a radio lamp talks to its bridge only
   WiFi.mode(WIFI_STA);
+  #if defined(LF_MATTER) && CONFIG_LWIP_IPV6
+  WiFi.enableIPv6(true);
+  #endif
   WiFi.begin(wifiSsid.c_str(), wifiPass.c_str());
   if (!mqttHost.isEmpty()) {
     mqtt.setServer(mqttHost.c_str(), cfg.mqttPort);
@@ -475,6 +461,43 @@ static void networkTick() {
     mqtt.loop();
   }
 }
+
+#if defined(LF_MATTER) && defined(CONFIG_ESP_MATTER_ENABLE_DATA_MODEL)
+static void startMatterIfReady() {
+  if (matterAttempted || paired || wifiSsid.isEmpty()) return;
+  if (WiFi.status() != WL_CONNECTED) {
+    matterWifiUpAt = 0;
+    return;
+  }
+  // Laisser ~1.5 s après connexion Wi-Fi pour que l'adresse IPv6 link-local soit active
+  if (matterWifiUpAt == 0) {
+    matterWifiUpAt = millis();
+    return;
+  }
+  if (millis() - matterWifiUpAt < 1500) return;
+  matterAttempted = true;
+  Matter.setVendorName("LumiFlow");
+  Matter.setProductName("LumiFlow LED Strip");
+  Matter.setDeviceName("LumiFlow LED");
+  matterLight.begin(haState, {0, 254, 180});
+  matterLight.onChange(onMatterChange);
+  Matter.begin();
+  matterStarted = Matter.isStackStarted();
+}
+
+static void matterTick() {
+  startMatterIfReady();
+  if (!matterDirty) return;
+  matterDirty = false;
+  haState = matterOn;
+  haR = matterR;
+  haG = matterG;
+  haB = matterB;
+  haBrightness = 255;
+  if (!isUsbActive()) applyHaLight();
+  publishHaState();
+}
+#endif
 
 // ------------------------------------------------------------------ radio lamp
 
@@ -791,7 +814,7 @@ static void handleControl() {
               restartSoon();
               break;
             case lf::CMD_MATTER_RESET:
-              #ifdef LF_MATTER
+              #if defined(LF_MATTER) && defined(CONFIG_ESP_MATTER_ENABLE_DATA_MODEL)
               if (matterStarted) {
                 Matter.decommission();
               }
@@ -898,7 +921,7 @@ void loop() {
   pairingTick();
   buttonTick();
   networkTick();
-  #ifdef LF_MATTER
+  #if defined(LF_MATTER) && defined(CONFIG_ESP_MATTER_ENABLE_DATA_MODEL)
   matterTick();
   #endif
   statusTick();
