@@ -67,11 +67,11 @@ static String wifiSsid, wifiPass, mqttHost, mqttUser, mqttPass;
 
 static Preferences prefs;
 static Adafruit_NeoPixel *strip = nullptr;
-static lf::Parser parser;
+static lf::Parser *parser = nullptr;
 static WiFiClient espClient;
 static PubSubClient mqtt(espClient);
 
-static uint8_t shown[lf::MAX_LEDS * 3];
+static uint8_t *shown = nullptr;
 static bool lit = false;
 static uint32_t lastFrame = 0, lastFade = 0, lastMqttTry = 0;
 static bool ledsDirty = false;
@@ -85,7 +85,7 @@ static uint8_t haR = 255, haG = 180, haB = 80;
 
 #if defined(LF_MATTER) && defined(CONFIG_ESP_MATTER_ENABLE_DATA_MODEL)
 // 100% local Matter Color Light (Google Home / Apple Home / Alexa over local Wi-Fi)
-static MatterColorLight matterLight;
+static MatterColorLight *matterLight = nullptr;
 static bool matterStarted = false;
 static bool matterAttempted = false;
 static uint32_t matterWifiUpAt = 0;
@@ -151,7 +151,7 @@ struct RxPacket {
 static QueueHandle_t rxQueue = nullptr;
 
 // Fade between two pictures (Home Assistant transitions)
-static uint8_t fadeFrom[lf::MAX_LEDS * 3];
+static uint8_t *fadeFrom = nullptr;
 static uint8_t fadeTo[3];
 static uint32_t fadeStart = 0, fadeMs = 0;
 static bool fading = false;
@@ -235,7 +235,7 @@ static void sendInfo() {
     "\"matter\":%s,\"matter_paired\":%s,\"matter_code\":\"%s\",\"matter_qr\":\"%s\"}\n",
     LF_FW_VERSION, LF_PROTO_VERSION, LF_BOARD, (unsigned)cfg.leds, (unsigned)cfg.pin,
                 ORDERS[cfg.order].name, (unsigned)cfg.maxMa, (unsigned)cfg.idleMs,
-                (unsigned long)parser.dropped(), WiFi.status() == WL_CONNECTED ? "true" : "false",
+                (unsigned long)(parser ? parser->dropped() : 0), WiFi.status() == WL_CONNECTED ? "true" : "false",
                 mqtt.connected() ? "true" : "false", ip.c_str(), (unsigned)cfg.segments,
                 paired ? "true" : "false", pairing ? "true" : "false", (unsigned)lampId,
                 (unsigned)radioChannel, isUsbActive() ? "true" : "false",
@@ -479,8 +479,9 @@ static void startMatterIfReady() {
   Matter.setVendorName("LumiFlow");
   Matter.setProductName("LumiFlow LED Strip");
   Matter.setDeviceName("LumiFlow LED");
-  matterLight.begin(haState, {0, 254, 180});
-  matterLight.onChange(onMatterChange);
+  if (!matterLight) matterLight = new MatterColorLight();
+  matterLight->begin(haState, {0, 254, 180});
+  matterLight->onChange(onMatterChange);
   Matter.begin();
   matterStarted = Matter.isStackStarted();
 }
@@ -705,7 +706,7 @@ static void buttonTick() {
 }
 
 static void showFrame() {
-  uint16_t n = parser.leds();
+  uint16_t n = parser->leds();
   if (n != strip->numPixels()) {
     strip->clear();
     strip->show();
@@ -714,7 +715,7 @@ static void showFrame() {
     ledsDirty = true;
     ledsDirtySince = millis();
   }
-  memcpy(shown, parser.rgb(), size_t(n) * 3);
+  memcpy(shown, parser->rgb(), size_t(n) * 3);
   lf::limitCurrent(shown, n, cfg.maxMa);
   push(n);
   lastFrame = millis();
@@ -722,13 +723,13 @@ static void showFrame() {
 }
 
 static void handleControl() {
-  const uint8_t *p = parser.payload();
-  switch (parser.cmd()) {
+  const uint8_t *p = parser->payload();
+  switch (parser->cmd()) {
     case lf::CMD_HELLO:
       sendInfo();
       break;
     case lf::CMD_SET: {
-      if (parser.payloadLen() != 3) return sendError("bad length");
+      if (parser->payloadLen() != 3) return sendError("bad length");
       uint16_t value = uint16_t(p[1]) | (uint16_t(p[2]) << 8);
       bool restart = false;
       switch (p[0]) {
@@ -771,9 +772,9 @@ static void handleControl() {
       break;
     }
         case lf::CMD_SET_STR: {
-          if (parser.payloadLen() < 1) return sendError("bad length");
+          if (parser->payloadLen() < 1) return sendError("bad length");
           String val;
-          for (uint8_t i = 1; i < parser.payloadLen(); i++) val += char(p[i]);
+          for (uint8_t i = 1; i < parser->payloadLen(); i++) val += char(p[i]);
           switch (p[0]) {
             case lf::KEY_WIFI_SSID:
               wifiSsid = val;
@@ -865,6 +866,9 @@ static void idleTick() {
 void setup() {
   Serial.setRxBufferSize(4096);
   Serial.begin(2000000);
+  shown = static_cast<uint8_t *>(calloc(lf::MAX_LEDS * 3, 1));
+  fadeFrom = static_cast<uint8_t *>(calloc(lf::MAX_LEDS * 3, 1));
+  parser = new lf::Parser();
   loadConfig();
   strip = new Adafruit_NeoPixel(cfg.leds, cfg.pin, ORDERS[cfg.order].type + NEO_KHZ800);
   strip->begin();
@@ -895,7 +899,7 @@ void loop() {
     int b = Serial.read();
     if (b < 0) break;
     busy = true;
-    switch (parser.feed(uint8_t(b))) {
+    switch (parser->feed(uint8_t(b))) {
       case lf::Event::Frame:
         showFrame();
         break;
