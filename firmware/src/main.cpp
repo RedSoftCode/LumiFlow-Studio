@@ -9,8 +9,10 @@
 #include <WiFi.h>
 #include <PubSubClient.h>
 #include <ArduinoJson.h>
+#ifndef LF_MATTER
 #include <esp_now.h>
 #include <esp_wifi.h>
+#endif
 #include <esp_idf_version.h>
 
 #ifdef LF_MATTER
@@ -501,7 +503,7 @@ static void matterTick() {
 #endif
 
 // ------------------------------------------------------------------ radio lamp
-
+#ifndef LF_MATTER
 #if ESP_IDF_VERSION_MAJOR >= 5
 static void onRadio(const esp_now_recv_info_t *info, const uint8_t *data, int len) {
   if (!info || !rxQueue || len <= 0 || len > int(R::MAX_PACKET)) return;
@@ -704,6 +706,14 @@ static void buttonTick() {
     buttonSince = 0;
   }
 }
+#else
+static void startRadio(uint8_t) {}
+static void addPeer(const uint8_t *) {}
+static void startPairing() {}
+static void pairingTick() {}
+static void radioTick() {}
+static void buttonTick() {}
+#endif
 
 static void showFrame() {
   uint16_t n = parser->leds();
@@ -804,8 +814,12 @@ static void handleControl() {
           break;
         }
             case lf::CMD_PAIR:
+              #ifndef LF_MATTER
               sendInfo();
               startPairing();
+              #else
+              sendError("radio pairing disabled on Matter firmware");
+              #endif
               break;
             case lf::CMD_UNPAIR:
               prefs.remove("br_mac");
