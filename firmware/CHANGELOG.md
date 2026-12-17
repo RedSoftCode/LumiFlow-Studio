@@ -2,6 +2,11 @@
 
 The firmware has its own version, independent from the desktop app's. Tags: `firmware-vX.Y.Z`.
 
+## 0.5.1
+- Ambilight Wi-Fi sans câble via UDP DDP (port 4048, compatible nativement avec le pilote Wi-Fi DDP / WLED de LumiFlow Studio), jusqu'à 60 FPS en parallèle de Matter (Google Home) et MQTT.
+- Désactivation du mode veille modem Wi-Fi (`WiFi.setSleep(false)`) pour une latence minimale en Ambilight Wi-Fi et une réactivité instantanée sous Google Home.
+- Priorité automatique : Ambilight USB > Ambilight Wi-Fi (DDP) > Google Home (Matter) / MQTT.
+
 ## 0.5.0
 
 - **100% local Matter Color Light (`lamp_s2mini`)**: built with Arduino-ESP32 v3 (`pioarduino`) and `huge_app.csv` to expose the strip natively over local Wi-Fi as a Matter Extended Color Light (ON/OFF, brightness, RGB color) for Google Home, Apple Home, and Alexa — zero cloud, zero telemetry. USB Ambilight always retains priority when active.

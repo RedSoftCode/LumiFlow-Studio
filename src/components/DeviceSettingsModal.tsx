@@ -342,6 +342,26 @@ export const DeviceSettingsModal: React.FC<DeviceSettingsModalProps> = ({
     });
   };
 
+  const handleSwitchToWifiAmbilight = () => {
+    if (!effectiveIp) return;
+    const nextDev: BridgeDevice = {
+      ...device,
+      protocol: 'wled',
+      ip: effectiveIp,
+      leds: currentLeds,
+    };
+    if (isImplicit) {
+      onSaveImplicitDevice(nextDev);
+    } else {
+      onUpdateDevice({ protocol: 'wled', ip: effectiveIp, leds: currentLeds });
+    }
+    onUpdateSettings({
+      driver: 'wled',
+      ip: effectiveIp,
+      leds: currentLeds,
+    });
+  };
+
   return (
     <div
       role="dialog"
@@ -1191,6 +1211,46 @@ export const DeviceSettingsModal: React.FC<DeviceSettingsModalProps> = ({
                   </button>
                 </div>
               </div>
+
+              {/* Ambilight Wi-Fi sans câble (UDP DDP · port 4048) */}
+              {effectiveWifi && effectiveIp && (
+                <div className="rounded-[22px] bg-[#356BF5]/6 dark:bg-[#4C8DFF]/10 border border-[#356BF5]/20 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex items-start gap-3 min-w-0 flex-1">
+                    <div className="w-9 h-9 rounded-[12px] bg-[#356BF5] text-white flex items-center justify-center shrink-0">
+                      <Wifi className="w-4.5 h-4.5" />
+                    </div>
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h4 className="font-display text-[15px] font-semibold text-slate-900 dark:text-white">
+                          {lang === 'fr'
+                            ? 'Ambilight Wi-Fi sans câble (DDP)'
+                            : 'Wireless Wi-Fi Ambilight (DDP)'}
+                        </h4>
+                        <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-slate-900/8 dark:bg-white/10 text-slate-700 dark:text-slate-200">
+                          {effectiveIp}:4048
+                        </span>
+                      </div>
+                      <p className="text-[12px] text-slate-600 dark:text-slate-300">
+                        {lang === 'fr'
+                          ? 'Une fois activé, vous pouvez débrancher le câble USB du PC et alimenter la carte directement en 5 V — l’Ambilight Wi-Fi (60 FPS) et Google Home (Matter) fonctionnent ensemble.'
+                          : 'Once enabled, you can unplug the USB cable from your PC and power the board from 5 V — Wi-Fi Ambilight (60 FPS) and Google Home (Matter) work side by side.'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleSwitchToWifiAmbilight}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-[12.5px] font-medium bg-[#356BF5] text-white hover:bg-[#2A5DE0] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <Wifi className="w-3.5 h-3.5" />
+                    <span>
+                      {lang === 'fr'
+                        ? 'Passer en Ambilight Wi-Fi'
+                        : 'Switch to Wi-Fi Ambilight'}
+                    </span>
+                  </button>
+                </div>
+              )}
 
               {/* 100% Local Google Home / Matter Integration */}
               <div className="rounded-[22px] bg-slate-900/4 dark:bg-white/4 border border-slate-900/8 dark:border-white/8 p-4 sm:p-5 space-y-4">

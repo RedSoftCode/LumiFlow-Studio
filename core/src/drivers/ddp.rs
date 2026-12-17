@@ -19,11 +19,11 @@ pub struct DdpDriver {
 impl DdpDriver {
     pub const INFO: DriverInfo = DriverInfo {
         id: "wled",
-        label: "WLED / DDP",
+        label: "Wi-Fi (DDP / WLED)",
         default_leds: 60,
         max_leds: 1000,
-        fps: 30,
-        note: "Works with WLED out of the box (UDP port 4048).",
+        fps: 60,
+        note: "Works with LumiFlow ESP32 Wi-Fi (fw 0.5.1+) and WLED out of the box (UDP port 4048).",
     };
 
     pub fn new(ip: &str) -> Self {

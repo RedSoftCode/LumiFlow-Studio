@@ -7,6 +7,7 @@
 #include <Network.h>
 #endif
 #include <WiFi.h>
+#include <WiFiUdp.h>
 #include <PubSubClient.h>
 #include <ArduinoJson.h>
 #ifndef LF_MATTER
@@ -75,10 +76,18 @@ static PubSubClient mqtt(espClient);
 
 static uint8_t *shown = nullptr;
 static bool lit = false;
-static uint32_t lastFrame = 0, lastFade = 0, lastMqttTry = 0;
+static uint32_t lastFrame = 0, lastDdpFrame = 0, lastFade = 0, lastMqttTry = 0;
 static bool ledsDirty = false;
 static uint32_t ledsDirtySince = 0;
 static bool statusLed = false;
+
+// Ambilight Wi-Fi temps réel (UDP DDP port 4048, 100 % local, même protocole que WLED)
+static const uint16_t DDP_PORT = 4048;
+static const size_t DDP_BUF_SIZE = 1500;
+static WiFiUDP *ddpUdp = nullptr;
+static uint8_t *ddpBuf = nullptr;
+static bool ddpStarted = false;
+static uint32_t ddpMaxByte = 0;
 
 // État Home Assistant / Matter (utilisé quand l'Ambilight USB est inactif)
 static bool haState = false;
@@ -174,6 +183,16 @@ static bool isUsbActive() {
   return (millis() - lastFrame) < timeout;
 }
 
+static bool isDdpActive() {
+  if (lastDdpFrame == 0) return false;
+  uint32_t timeout = cfg.idleMs ? cfg.idleMs : 3000;
+  return (millis() - lastDdpFrame) < timeout;
+}
+
+static bool isSyncActive() {
+  return isUsbActive() || isDdpActive();
+}
+
 static void statusTick() {
   if (!statusLed) return;
   digitalWrite(LF_STATUS_LED, millis() % 2000 < 60 ? HIGH : LOW);
@@ -240,7 +259,7 @@ static void sendInfo() {
                 (unsigned long)(parser ? parser->dropped() : 0), WiFi.status() == WL_CONNECTED ? "true" : "false",
                 mqtt.connected() ? "true" : "false", ip.c_str(), (unsigned)cfg.segments,
                 paired ? "true" : "false", pairing ? "true" : "false", (unsigned)lampId,
-                (unsigned)radioChannel, isUsbActive() ? "true" : "false",
+                (unsigned)radioChannel, isSyncActive() ? "true" : "false",
                 wifiSsid.isEmpty() ? "false" : "true", wifiPass.isEmpty() ? "false" : "true",
                 mqttHost.isEmpty() ? "false" : "true", mqttUser.isEmpty() ? "false" : "true",
                 mqttPass.isEmpty() ? "false" : "true",
@@ -419,7 +438,7 @@ static void mqttCallback(char *topic, byte *payload, unsigned int length) {
     haB = doc["color"]["b"] | haB;
   }
 
-  if (!isUsbActive()) applyHaLight();
+  if (!isSyncActive()) applyHaLight();
   publishHaState();
 }
 
@@ -430,11 +449,64 @@ static void startNetwork() {
   WiFi.enableIPv6(true);
   #endif
   WiFi.begin(wifiSsid.c_str(), wifiPass.c_str());
+  WiFi.setSleep(false); // faible latence pour Ambilight Wi-Fi (DDP) et Matter
   if (!mqttHost.isEmpty()) {
     mqtt.setServer(mqttHost.c_str(), cfg.mqttPort);
     mqtt.setBufferSize(1024);
     mqtt.setSocketTimeout(1);
     mqtt.setCallback(mqttCallback);
+  }
+}
+
+static void ddpTick() {
+  if (paired || pairing || wifiSsid.isEmpty()) return;
+  if (WiFi.status() != WL_CONNECTED) return;
+  if (!ddpStarted) {
+    if (!ddpUdp) ddpUdp = new WiFiUDP();
+    if (ddpUdp->begin(DDP_PORT)) ddpStarted = true;
+    else return;
+  }
+  if (!ddpBuf || !shown || !strip) return;
+  for (int iter = 0; iter < 8; iter++) {
+    int pktLen = ddpUdp->parsePacket();
+    if (pktLen <= 0) break;
+    int nread = ddpUdp->read(ddpBuf, DDP_BUF_SIZE);
+    if (nread < 10) continue;
+    // L'Ambilight USB garde toujours la priorité si branché et actif
+    if (isUsbActive()) continue;
+    uint8_t flags = ddpBuf[0];
+    if ((flags & 0xC0) != 0x40) continue; // DDP v1
+    uint32_t offset = (uint32_t(ddpBuf[4]) << 24) | (uint32_t(ddpBuf[5]) << 16) |
+                      (uint32_t(ddpBuf[6]) << 8) | uint32_t(ddpBuf[7]);
+    uint16_t dlen = (uint16_t(ddpBuf[8]) << 8) | uint16_t(ddpBuf[9]);
+    size_t avail = size_t(nread - 10);
+    if (dlen > avail) dlen = uint16_t(avail);
+    const size_t maxBytes = size_t(lf::MAX_LEDS) * 3;
+    if (offset < maxBytes && dlen > 0) {
+      size_t copyLen = dlen;
+      if (offset + copyLen > maxBytes) copyLen = maxBytes - offset;
+      memcpy(shown + offset, ddpBuf + 10, copyLen);
+      if (offset + copyLen > ddpMaxByte) ddpMaxByte = offset + copyLen;
+    }
+    if (flags & 0x01) { // bit PUSH : afficher la trame complète
+      uint16_t n = uint16_t(ddpMaxByte / 3);
+      ddpMaxByte = 0;
+      if (n >= 1 && n <= lf::MAX_LEDS) {
+        if (n != strip->numPixels()) {
+          strip->clear();
+          strip->show();
+          strip->updateLength(n);
+          cfg.leds = n;
+          ledsDirty = true;
+          ledsDirtySince = millis();
+        }
+        lf::limitCurrent(shown, n, cfg.maxMa);
+        push(n);
+        fading = false;
+        lastDdpFrame = millis();
+        lit = true;
+      }
+    }
   }
 }
 
@@ -445,8 +517,8 @@ static void networkTick() {
   if (WiFi.status() != WL_CONNECTED) return;
 
   if (!mqtt.connected()) {
-    // Ne tente jamais de reconnexion bloquante pendant que l'Ambilight USB tourne
-    if (!isUsbActive() && millis() - lastMqttTry > 5000) {
+    // Ne tente jamais de reconnexion bloquante pendant que la synchro Ambilight tourne
+    if (!isSyncActive() && millis() - lastMqttTry > 5000) {
       lastMqttTry = millis();
       String clientId = deviceId();
       String setTopic = baseTopic() + "/set";
@@ -456,7 +528,7 @@ static void networkTick() {
         mqtt.publish(availabilityTopic.c_str(), "online", true);
         publishHaDiscovery();
         publishHaState();
-        publishSync(isUsbActive());
+        publishSync(isSyncActive());
       }
     }
   } else {
@@ -497,7 +569,7 @@ static void matterTick() {
   haG = matterG;
   haB = matterB;
   haBrightness = 255;
-  if (!isUsbActive()) applyHaLight();
+  if (!isSyncActive()) applyHaLight();
   publishHaState();
 }
 #endif
@@ -758,7 +830,7 @@ static void handleControl() {
         case lf::KEY_MAX_MA:
           cfg.maxMa = value;
           prefs.putUShort("max_ma", cfg.maxMa);
-          if (!isUsbActive() && haState) applyHaLight();
+          if (!isSyncActive() && haState) applyHaLight();
           break;
         case lf::KEY_IDLE_MS:
           cfg.idleMs = value;
@@ -863,9 +935,9 @@ static void handleControl() {
 }
 
 static void idleTick() {
-  if (!lit || cfg.idleMs == 0 || haState || radioStreaming || fading || pairing) return;
+  if (!lit || cfg.idleMs == 0 || haState || radioStreaming || fading || pairing || isSyncActive()) return;
   uint32_t now = millis();
-  if (now - lastFrame < cfg.idleMs || now - lastFade < 20) return;
+  if (now - lastFade < 20) return;
   lastFade = now;
   uint16_t n = strip->numPixels();
   bool any = false;
@@ -882,6 +954,7 @@ void setup() {
   Serial.begin(2000000);
   shown = static_cast<uint8_t *>(calloc(lf::MAX_LEDS * 3, 1));
   fadeFrom = static_cast<uint8_t *>(calloc(lf::MAX_LEDS * 3, 1));
+  ddpBuf = static_cast<uint8_t *>(malloc(DDP_BUF_SIZE));
   parser = new lf::Parser();
   loadConfig();
   strip = new Adafruit_NeoPixel(cfg.leds, cfg.pin, ORDERS[cfg.order].type + NEO_KHZ800);
@@ -925,19 +998,20 @@ void loop() {
     }
   }
 
-  static bool wasUsbActive = false;
-  bool usbNow = isUsbActive();
-  if (wasUsbActive && !usbNow && haState) {
-    applyHaLight(); // Restaure l'état Home Assistant quand l'Ambilight s'arrête
+  static bool wasSyncActive = false;
+  bool syncNow = isSyncActive();
+  if (wasSyncActive && !syncNow && haState) {
+    applyHaLight(); // Restaure l'état Home Assistant / Matter quand l'Ambilight s'arrête
   }
-  if (usbNow != wasUsbActive) publishSync(usbNow); // badge « Ambilight » côté domotique
-  wasUsbActive = usbNow;
+  if (syncNow != wasSyncActive) publishSync(syncNow); // badge « Ambilight » côté domotique
+  wasSyncActive = syncNow;
 
   idleTick();
   fadeTick();
   radioTick();
   pairingTick();
   buttonTick();
+  ddpTick();
   networkTick();
   #if defined(LF_MATTER) && defined(CONFIG_ESP_MATTER_ENABLE_DATA_MODEL)
   matterTick();

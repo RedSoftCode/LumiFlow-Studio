@@ -3,6 +3,12 @@
 The desktop application and the board firmware maintain independent version numbers.
 Firmware history: [`firmware/CHANGELOG.md`](firmware/CHANGELOG.md).
 
+## 2.1.1
+
+- **Ambilight Wi-Fi sans câble (UDP DDP · port 4048)** intégré au firmware ESP32 `0.5.1` : votre bande LED peut désormais synchroniser l'écran à 60 FPS directement en Wi-Fi (sans câble USB relié au PC, juste alimentée en 5 V) en parallèle de Google Home (Matter).
+- **Bascule en 1 clic** dans les paramètres de la carte USB (*« Passer en Ambilight Wi-Fi »*) dès que l'IP locale de la carte est connue.
+- Pilote réseau Wi-Fi (DDP / WLED) passé à 60 FPS et jusqu'à 1 000 LEDs, avec priorité automatique `USB > Wi-Fi DDP > Google Home (Matter) / MQTT`.
+
 ## 2.1.0
 
 - **100% local Google Home / Matter integration (zero telemetry)**: bundled ESP32-S2 firmware `0.5.0` with native `MatterColorLight` over local Wi-Fi (On-Network Commissioning — works with Google Home, Apple Home, and Alexa with zero third-party cloud or telemetry).
