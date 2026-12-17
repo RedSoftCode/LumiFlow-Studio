@@ -2,6 +2,10 @@
 
 The firmware has its own version, independent from the desktop app's. Tags: `firmware-vX.Y.Z`.
 
+## 0.5.3
+- Activation explicite de `board_build.arduino.memory_type = qio_qspi` pour initialiser la PSRAM 2 Mo de la LOLIN S2 Mini (`ESP32-S2FN4R2`), + allocation paresseuse de `fadeFrom`/`ddpBuf` et `MAX_LEDS=400` sur le build Matter pour libérer ~9 Ko de DRAM interne supplémentaires (même sur variantes sans PSRAM).
+- Appel officiel `Matter.selectNetwork(MATTER_NETWORK_WIFI, true)` avant `matterLight->begin()`.
+
 ## 0.5.2
 - Correction du démarrage Matter sur ESP32-S2 (`lolin_s2_mini`) : ajout des flags linker `--wrap` officiels (`esp_matter_mem_calloc/realloc/free`) pour placer le modèle de données Matter dans la PSRAM de 2 Mo, déplacement des buffers LED/DDP/parser en PSRAM, et ordre d'initialisation `matterLight->begin()` avant les métadonnées d'identité.
 

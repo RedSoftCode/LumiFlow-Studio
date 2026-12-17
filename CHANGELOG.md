@@ -3,6 +3,10 @@
 The desktop application and the board firmware maintain independent version numbers.
 Firmware history: [`firmware/CHANGELOG.md`](firmware/CHANGELOG.md).
 
+## 2.1.4
+
+- **Firmware `0.5.3` (ESP32-S2 Matter)** : activation du profil mémoire `qio_qspi` pour initialiser la PSRAM 2 Mo de la LOLIN S2 Mini, appel `Matter.selectNetwork(MATTER_NETWORK_WIFI, true)`, et réduction de l'empreinte DRAM interne (~9 Ko libérés via buffers paresseux et `MAX_LEDS=400` sur le build Matter) afin de garantir le démarrage complet de la pile Matter et la génération du QR code Google Home.
+
 ## 2.1.3
 
 - **Firmware `0.5.2` (ESP32-S2 Matter)** : ajout des flags linker `--wrap` officiels Espressif pour allouer le modèle de données Matter et les buffers LED/DDP dans la **PSRAM de 2 Mo** de la LOLIN S2 Mini, corrigeant le démarrage Matter (`matter: false`) et permettant la génération immédiate du QR code Google Home.

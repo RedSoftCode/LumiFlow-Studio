@@ -16,6 +16,11 @@
 #endif
 #include <esp_idf_version.h>
 #include <esp_heap_caps.h>
+#if ESP_IDF_VERSION_MAJOR >= 5
+#include <esp_chip_info.h>
+#else
+#include <esp_system.h>
+#endif
 #include <new>
 
 #ifdef LF_MATTER
@@ -253,14 +258,22 @@ static void sendInfo() {
   }
   #endif
   uint32_t heapInt = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  uint32_t maxBlk = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   uint32_t heapPsram = heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  esp_chip_info_t ci = {};
+  esp_chip_info(&ci);
+  #ifdef CHIP_FEATURE_EMB_PSRAM
+  bool embPsram = (ci.features & CHIP_FEATURE_EMB_PSRAM) != 0;
+  #else
+  bool embPsram = false;
+  #endif
   Serial.printf(
     "LF {\"role\":\"lamp\",\"fw\":\"%s\",\"proto\":%d,\"board\":\"%s\",\"leds\":%u,"
     "\"pin\":%u,\"order\":\"%s\",\"max_ma\":%u,\"idle_ms\":%u,\"dropped\":%lu,"
     "\"wifi\":%s,\"mqtt\":%s,\"ip\":\"%s\",\"segments\":%u,\"paired\":%s,\"pairing\":%s,"
     "\"lamp_id\":%u,\"channel\":%u,\"sync\":%s,\"has_ssid\":%s,\"has_wifi_pass\":%s,"
     "\"has_mqtt_host\":%s,\"has_mqtt_user\":%s,\"has_mqtt_pass\":%s,"
-    "\"matter\":%s,\"matter_paired\":%s,\"matter_stage\":%u,\"heap_int\":%lu,\"psram\":%lu,"
+    "\"matter\":%s,\"matter_paired\":%s,\"matter_stage\":%u,\"heap_int\":%lu,\"max_blk\":%lu,\"psram\":%lu,\"emb_psram\":%s,"
     "\"matter_code\":\"%s\",\"matter_qr\":\"%s\"}\n",
     LF_FW_VERSION, LF_PROTO_VERSION, LF_BOARD, (unsigned)cfg.leds, (unsigned)cfg.pin,
                 ORDERS[cfg.order].name, (unsigned)cfg.maxMa, (unsigned)cfg.idleMs,
@@ -272,7 +285,8 @@ static void sendInfo() {
                 mqttHost.isEmpty() ? "false" : "true", mqttUser.isEmpty() ? "false" : "true",
                 mqttPass.isEmpty() ? "false" : "true",
                 mEnabled ? "true" : "false", mPaired ? "true" : "false",
-                (unsigned)mStage, (unsigned long)heapInt, (unsigned long)heapPsram,
+                (unsigned)mStage, (unsigned long)heapInt, (unsigned long)maxBlk, (unsigned long)heapPsram,
+                embPsram ? "true" : "false",
                 mCode.c_str(), mQr.c_str());
 }
 
@@ -314,8 +328,12 @@ static void applyHaLight() {
 }
 
 // Same as applyHaLight, but fades from what the LEDs show now.
+static void *allocPreferPsram(size_t sz);
+
 static void fadeToHa(uint32_t ms) {
   if (ms == 0 || !strip) return applyHaLight();
+  if (!fadeFrom) fadeFrom = static_cast<uint8_t *>(allocPreferPsram(lf::MAX_LEDS * 3));
+  if (!fadeFrom) return applyHaLight();
   uint16_t n = strip->numPixels();
   memcpy(fadeFrom, shown, size_t(n) * 3);
   if (haState) {
@@ -474,6 +492,7 @@ static void ddpTick() {
   if (!matterAttempted) return; // Laisser Matter démarrer en priorité avec toute la DRAM interne
   #endif
   if (!ddpStarted) {
+    if (!ddpBuf) ddpBuf = static_cast<uint8_t *>(allocPreferPsram(DDP_BUF_SIZE));
     if (!ddpUdp) ddpUdp = new WiFiUDP();
     if (ddpUdp->begin(DDP_PORT)) ddpStarted = true;
     else return;
@@ -562,6 +581,7 @@ static void startMatterIfReady() {
   }
   if (millis() - matterWifiUpAt < 1500) return;
   matterAttempted = true;
+  Matter.selectNetwork(MATTER_NETWORK_WIFI, true);
   if (!matterLight) matterLight = new MatterColorLight();
   if (!matterLight->begin(haState, {0, 254, 180})) {
     matterStage = 1;
@@ -974,11 +994,9 @@ static void *allocPreferPsram(size_t sz) {
 }
 
 void setup() {
-  Serial.setRxBufferSize(2048);
+  Serial.setRxBufferSize(1024);
   Serial.begin(2000000);
   shown = static_cast<uint8_t *>(allocPreferPsram(lf::MAX_LEDS * 3));
-  fadeFrom = static_cast<uint8_t *>(allocPreferPsram(lf::MAX_LEDS * 3));
-  ddpBuf = static_cast<uint8_t *>(allocPreferPsram(DDP_BUF_SIZE));
   void *parserMem = allocPreferPsram(sizeof(lf::Parser));
   parser = parserMem ? new (parserMem) lf::Parser() : new lf::Parser();
   loadConfig();

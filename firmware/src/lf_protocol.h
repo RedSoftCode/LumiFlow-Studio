@@ -13,7 +13,11 @@
 
 namespace lf {
 
+#ifdef LF_MATTER
+const uint16_t MAX_LEDS = 400;
+#else
 const uint16_t MAX_LEDS = 1000;
+#endif
 const uint8_t MAX_CONTROL = 128;
 
 const uint8_t CMD_HELLO = 1;      // no payload; the lamp answers with its info line
