@@ -257,12 +257,12 @@ export const tauriBridge = {
       matter_qr?: string;
     }>('lamp_network', {
       port: payload.port,
-      wifi_ssid: payload.wifiSsid || null,
-      wifi_pass: payload.wifiPass || null,
-      mqtt_host: payload.mqttHost || null,
-      mqtt_port: payload.mqttPort || null,
-      mqtt_user: payload.mqttUser || null,
-      mqtt_pass: payload.mqttPass || null,
+      wifiSsid: payload.wifiSsid?.trim() || null,
+      wifiPass: payload.wifiPass || null,
+      mqttHost: payload.mqttHost?.trim() || null,
+      mqttPort: payload.mqttPort ?? null,
+      mqttUser: payload.mqttUser?.trim() || null,
+      mqttPass: payload.mqttPass || null,
     }),
   lampNetworkProgress: () =>
     invoke<{ done: number; total: number }>('lamp_network_progress'),

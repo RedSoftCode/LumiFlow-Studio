@@ -259,25 +259,30 @@ export const DeviceSettingsModal: React.FC<DeviceSettingsModalProps> = ({
             : 'No LumiFlow USB board detected.'
         );
       }
-      await tauriBridge.lampSet(lamp.port, 'max_ma', settings.maxMa);
-      await tauriBridge.lampSet(
-        lamp.port,
-        'order',
-        COLOR_ORDER_INDEX[settings.colorOrder] ?? 0
-      );
+      if (lamp.max_ma !== settings.maxMa) {
+        await tauriBridge.lampSet(lamp.port, 'max_ma', settings.maxMa);
+      }
+      if (lamp.order !== settings.colorOrder) {
+        await tauriBridge.lampSet(
+          lamp.port,
+          'order',
+          COLOR_ORDER_INDEX[settings.colorOrder] ?? 0
+        );
+      }
       if (
         settings.wifiSsid.trim() ||
         wifiPass ||
         settings.mqttHost.trim() ||
+        settings.mqttUser.trim() ||
         mqttPass
       ) {
         const netRes = await tauriBridge.lampNetwork({
           port: lamp.port,
-          wifiSsid: settings.wifiSsid,
+          wifiSsid: settings.wifiSsid.trim() || undefined,
           wifiPass: wifiPass || undefined,
-          mqttHost: settings.mqttHost,
-          mqttPort: settings.mqttPort,
-          mqttUser: settings.mqttUser,
+          mqttHost: settings.mqttHost.trim() || undefined,
+          mqttPort: settings.mqttHost.trim() ? settings.mqttPort : undefined,
+          mqttUser: settings.mqttUser.trim() || undefined,
           mqttPass: mqttPass || undefined,
         });
         setFreshMatter({
@@ -1200,7 +1205,11 @@ export const DeviceSettingsModal: React.FC<DeviceSettingsModalProps> = ({
                         <span>{lang === 'fr' ? 'Envoyé' : 'Saved'}</span>
                       </>
                     ) : netPushBusy ? (
-                      <span>{lang === 'fr' ? 'Envoi…' : 'Sending…'}</span>
+                      <span>
+                        {lang === 'fr'
+                          ? 'Envoi & connexion Wi-Fi…'
+                          : 'Saving & connecting Wi-Fi…'}
+                      </span>
                     ) : (
                       <span>
                         {lang === 'fr'

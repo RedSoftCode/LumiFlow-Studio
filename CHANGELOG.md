@@ -3,6 +3,11 @@
 The desktop application and the board firmware maintain independent version numbers.
 Firmware history: [`firmware/CHANGELOG.md`](firmware/CHANGELOG.md).
 
+## 2.1.2
+
+- Correction de l'erreur `Nothing to save.` lors de l'envoi des identifiants Wi-Fi / MQTT à la carte USB (noms de paramètres camelCase attendus par Tauri v2 sur `lamp_network`).
+- Évite un redémarrage inutile de la carte lorsque seul le Wi-Fi est configuré (sans serveur MQTT).
+
 ## 2.1.1
 
 - **Ambilight Wi-Fi sans câble (UDP DDP · port 4048)** intégré au firmware ESP32 `0.5.1` : votre bande LED peut désormais synchroniser l'écran à 60 FPS directement en Wi-Fi (sans câble USB relié au PC, juste alimentée en 5 V) en parallèle de Google Home (Matter).

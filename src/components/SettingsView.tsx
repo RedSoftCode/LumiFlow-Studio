@@ -107,7 +107,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             {t('settings_title')}
           </h1>
           <p className="mt-1 text-[13.5px] text-slate-500 dark:text-slate-400">
-            LumiFlow Studio v2.1.1
+            LumiFlow Studio v2.1.2
           </p>
         </div>
 
@@ -359,7 +359,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     {t('about_title')}
                   </h2>
                   <span className="font-mono text-[12.5px] text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
-                    v2.1.1 · MIT
+                    v2.1.2 · MIT
                   </span>
                 </div>
                 <p className="mt-1 text-[13px] leading-relaxed text-slate-600 dark:text-slate-300">
