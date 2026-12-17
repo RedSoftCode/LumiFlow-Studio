@@ -1426,11 +1426,23 @@ export const DeviceSettingsModal: React.FC<DeviceSettingsModalProps> = ({
                     </div>
                   </div>
                 ) : (
-                  <p className="text-[12.5px] text-slate-500 dark:text-slate-400">
-                    {lang === 'fr'
-                      ? 'Wi-Fi connecté — cliquez sur « Scanner USB » pour rafraîchir le QR code Matter.'
-                      : 'Wi-Fi connected — click "Scan USB" to refresh the Matter QR code.'}
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-[12.5px] text-slate-500 dark:text-slate-400">
+                      {lang === 'fr'
+                        ? 'Wi-Fi connecté — cliquez sur « Actualiser » pour lire le QR code Matter.'
+                        : 'Wi-Fi connected — click "Refresh" to read the Matter QR code.'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFreshMatter(null);
+                        onRescanUsb();
+                      }}
+                      className="px-3.5 py-1.5 rounded-full text-[12px] font-medium bg-slate-900/8 dark:bg-white/10 text-slate-900 dark:text-white hover:bg-slate-900/14 dark:hover:bg-white/16 cursor-pointer whitespace-nowrap"
+                    >
+                      {lang === 'fr' ? 'Actualiser' : 'Refresh'}
+                    </button>
+                  </div>
                 )}
 
                 {matterResetErr && (

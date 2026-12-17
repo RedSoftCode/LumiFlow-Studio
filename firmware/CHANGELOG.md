@@ -2,6 +2,9 @@
 
 The firmware has its own version, independent from the desktop app's. Tags: `firmware-vX.Y.Z`.
 
+## 0.5.2
+- Correction du démarrage Matter sur ESP32-S2 (`lolin_s2_mini`) : ajout des flags linker `--wrap` officiels (`esp_matter_mem_calloc/realloc/free`) pour placer le modèle de données Matter dans la PSRAM de 2 Mo, déplacement des buffers LED/DDP/parser en PSRAM, et ordre d'initialisation `matterLight->begin()` avant les métadonnées d'identité.
+
 ## 0.5.1
 - Ambilight Wi-Fi sans câble via UDP DDP (port 4048, compatible nativement avec le pilote Wi-Fi DDP / WLED de LumiFlow Studio), jusqu'à 60 FPS en parallèle de Matter (Google Home) et MQTT.
 - Désactivation du mode veille modem Wi-Fi (`WiFi.setSleep(false)`) pour une latence minimale en Ambilight Wi-Fi et une réactivité instantanée sous Google Home.

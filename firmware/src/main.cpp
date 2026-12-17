@@ -15,6 +15,8 @@
 #include <esp_wifi.h>
 #endif
 #include <esp_idf_version.h>
+#include <esp_heap_caps.h>
+#include <new>
 
 #ifdef LF_MATTER
 #include <Matter.h>
@@ -99,6 +101,7 @@ static uint8_t haR = 255, haG = 180, haB = 80;
 static MatterColorLight *matterLight = nullptr;
 static bool matterStarted = false;
 static bool matterAttempted = false;
+static uint8_t matterStage = 0; // 0=waiting Wi-Fi, 1=light.begin failed, 2=Matter.begin failed, 3=started
 static uint32_t matterWifiUpAt = 0;
 static volatile bool matterDirty = false;
 static volatile bool matterOn = false;
@@ -235,10 +238,12 @@ static void sendInfo() {
   String ip = WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : "";
   bool mEnabled = false;
   bool mPaired = false;
+  uint8_t mStage = 0;
   String mCode;
   String mQr;
   #if defined(LF_MATTER) && defined(CONFIG_ESP_MATTER_ENABLE_DATA_MODEL)
   mEnabled = matterStarted;
+  mStage = matterStage;
   if (matterStarted) {
     mPaired = Matter.isDeviceCommissioned();
     if (!mPaired) {
@@ -247,13 +252,16 @@ static void sendInfo() {
     }
   }
   #endif
+  uint32_t heapInt = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  uint32_t heapPsram = heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   Serial.printf(
     "LF {\"role\":\"lamp\",\"fw\":\"%s\",\"proto\":%d,\"board\":\"%s\",\"leds\":%u,"
     "\"pin\":%u,\"order\":\"%s\",\"max_ma\":%u,\"idle_ms\":%u,\"dropped\":%lu,"
     "\"wifi\":%s,\"mqtt\":%s,\"ip\":\"%s\",\"segments\":%u,\"paired\":%s,\"pairing\":%s,"
     "\"lamp_id\":%u,\"channel\":%u,\"sync\":%s,\"has_ssid\":%s,\"has_wifi_pass\":%s,"
     "\"has_mqtt_host\":%s,\"has_mqtt_user\":%s,\"has_mqtt_pass\":%s,"
-    "\"matter\":%s,\"matter_paired\":%s,\"matter_code\":\"%s\",\"matter_qr\":\"%s\"}\n",
+    "\"matter\":%s,\"matter_paired\":%s,\"matter_stage\":%u,\"heap_int\":%lu,\"psram\":%lu,"
+    "\"matter_code\":\"%s\",\"matter_qr\":\"%s\"}\n",
     LF_FW_VERSION, LF_PROTO_VERSION, LF_BOARD, (unsigned)cfg.leds, (unsigned)cfg.pin,
                 ORDERS[cfg.order].name, (unsigned)cfg.maxMa, (unsigned)cfg.idleMs,
                 (unsigned long)(parser ? parser->dropped() : 0), WiFi.status() == WL_CONNECTED ? "true" : "false",
@@ -264,6 +272,7 @@ static void sendInfo() {
                 mqttHost.isEmpty() ? "false" : "true", mqttUser.isEmpty() ? "false" : "true",
                 mqttPass.isEmpty() ? "false" : "true",
                 mEnabled ? "true" : "false", mPaired ? "true" : "false",
+                (unsigned)mStage, (unsigned long)heapInt, (unsigned long)heapPsram,
                 mCode.c_str(), mQr.c_str());
 }
 
@@ -461,6 +470,9 @@ static void startNetwork() {
 static void ddpTick() {
   if (paired || pairing || wifiSsid.isEmpty()) return;
   if (WiFi.status() != WL_CONNECTED) return;
+  #if defined(LF_MATTER) && defined(CONFIG_ESP_MATTER_ENABLE_DATA_MODEL)
+  if (!matterAttempted) return; // Laisser Matter démarrer en priorité avec toute la DRAM interne
+  #endif
   if (!ddpStarted) {
     if (!ddpUdp) ddpUdp = new WiFiUDP();
     if (ddpUdp->begin(DDP_PORT)) ddpStarted = true;
@@ -550,14 +562,18 @@ static void startMatterIfReady() {
   }
   if (millis() - matterWifiUpAt < 1500) return;
   matterAttempted = true;
+  if (!matterLight) matterLight = new MatterColorLight();
+  if (!matterLight->begin(haState, {0, 254, 180})) {
+    matterStage = 1;
+    return;
+  }
+  matterLight->onChange(onMatterChange);
   Matter.setVendorName("LumiFlow");
   Matter.setProductName("LumiFlow LED Strip");
   Matter.setDeviceName("LumiFlow LED");
-  if (!matterLight) matterLight = new MatterColorLight();
-  matterLight->begin(haState, {0, 254, 180});
-  matterLight->onChange(onMatterChange);
   Matter.begin();
   matterStarted = Matter.isStackStarted();
+  matterStage = matterStarted ? 3 : 2;
 }
 
 static void matterTick() {
@@ -949,13 +965,22 @@ static void idleTick() {
   lit = any;
 }
 
+static void *allocPreferPsram(size_t sz) {
+  #if defined(BOARD_HAS_PSRAM) || defined(CONFIG_SPIRAM)
+  void *p = heap_caps_calloc(1, sz, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (p) return p;
+  #endif
+  return calloc(1, sz);
+}
+
 void setup() {
-  Serial.setRxBufferSize(4096);
+  Serial.setRxBufferSize(2048);
   Serial.begin(2000000);
-  shown = static_cast<uint8_t *>(calloc(lf::MAX_LEDS * 3, 1));
-  fadeFrom = static_cast<uint8_t *>(calloc(lf::MAX_LEDS * 3, 1));
-  ddpBuf = static_cast<uint8_t *>(malloc(DDP_BUF_SIZE));
-  parser = new lf::Parser();
+  shown = static_cast<uint8_t *>(allocPreferPsram(lf::MAX_LEDS * 3));
+  fadeFrom = static_cast<uint8_t *>(allocPreferPsram(lf::MAX_LEDS * 3));
+  ddpBuf = static_cast<uint8_t *>(allocPreferPsram(DDP_BUF_SIZE));
+  void *parserMem = allocPreferPsram(sizeof(lf::Parser));
+  parser = parserMem ? new (parserMem) lf::Parser() : new lf::Parser();
   loadConfig();
   strip = new Adafruit_NeoPixel(cfg.leds, cfg.pin, ORDERS[cfg.order].type + NEO_KHZ800);
   strip->begin();
