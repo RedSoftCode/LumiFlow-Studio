@@ -83,6 +83,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       warmth: settings.warmth,
       gamma: settings.gamma,
       black: settings.blackFloor,
+      wb: settings.wb,
+      vivid_sampling: settings.vividSampling,
+      auto_crop: settings.autoCrop,
+      hdr_boost: settings.hdrBoost,
       depth: settings.depth,
       single: settings.singleColor,
       autostart: settings.autostart,
@@ -107,7 +111,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             {t('settings_title')}
           </h1>
           <p className="mt-1 text-[13.5px] text-slate-500 dark:text-slate-400">
-            LumiFlow Studio v2.1.4
+            LumiFlow Studio v2.2.0
           </p>
         </div>
 
@@ -310,27 +314,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </div>
 
-          <div className="space-y-4 pt-3 border-t border-slate-900/8 dark:border-white/8">
-            <M3Slider
-              label={t('gamma')}
-              value={settings.gamma}
-              min={0.5}
-              max={2.8}
-              step={0.05}
-              displayValue={settings.gamma.toFixed(2)}
-              onChange={(v) => onUpdateSettings({ gamma: v })}
-            />
-            <M3Slider
-              label={t('black_floor')}
-              value={settings.blackFloor}
-              min={0}
-              max={50}
-              step={1}
-              displayValue={`${settings.blackFloor} / 255`}
-              onChange={(v) => onUpdateSettings({ blackFloor: v })}
-            />
-          </div>
-
           <div className="pt-2">
             <button
               type="button"
@@ -348,6 +331,181 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </section>
 
         <div className="space-y-6">
+          <section className="m3-glass rounded-[28px] p-6 space-y-5">
+            <div>
+              <h2 className="font-display text-[19px] font-semibold text-slate-900 dark:text-white">
+                {lang === 'fr' ? 'Précision des couleurs & bords' : 'Color & Edge Accuracy'}
+              </h2>
+              <p className="mt-1 text-[12.5px] text-slate-500 dark:text-slate-400">
+                {lang === 'fr'
+                  ? 'Calibre les LEDs en temps réel pour reproduire fidèlement les couleurs des bords de votre écran.'
+                  : 'Live LED calibration so strip colors faithfully match your monitor edges.'}
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              {(
+                [
+                  {
+                    key: 'vividSampling' as const,
+                    titleFr: 'Échantillonnage intelligent des bords',
+                    titleEn: 'Smart vivid edge sampling',
+                    descFr: 'Met en valeur les couleurs vives du bord au lieu de les délaver avec le fond gris ou noir',
+                    descEn: 'Prioritizes vivid edge colors instead of washing them out with dark/grey backgrounds',
+                  },
+                  {
+                    key: 'autoCrop' as const,
+                    titleFr: 'Détection des bandes noires (21:9)',
+                    titleEn: 'Cinema black-bar detection (21:9)',
+                    descFr: 'Ignore automatiquement les barres noires des films et échantillonne le vrai bord de l’image',
+                    descEn: 'Automatically skips letterbox/pillarbox bars and samples the actual picture edge',
+                  },
+                  {
+                    key: 'hdrBoost' as const,
+                    titleFr: 'Compensation HDR Windows',
+                    titleEn: 'Windows HDR compensation',
+                    descFr: 'Corrige les couleurs ternes et délavées si Windows HDR est activé sur votre écran',
+                    descEn: 'Restores contrast and saturation when Windows HDR is enabled on your monitor',
+                  },
+                ] as const
+              ).map((item) => (
+                <div
+                  key={item.key}
+                  className="flex items-center justify-between gap-4 py-1"
+                >
+                  <div>
+                    <span className="text-[13.5px] text-slate-700 dark:text-slate-200 block">
+                      {lang === 'fr' ? item.titleFr : item.titleEn}
+                    </span>
+                    <span className="text-[12px] text-slate-500 dark:text-slate-400">
+                      {lang === 'fr' ? item.descFr : item.descEn}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={settings[item.key]}
+                    onClick={() =>
+                      onUpdateSettings({ [item.key]: !settings[item.key] })
+                    }
+                    className={`w-11 h-6 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 ${
+                      settings[item.key]
+                        ? 'bg-[#356BF5]'
+                        : 'bg-slate-400/35 dark:bg-white/15'
+                    }`}
+                  >
+                    <span
+                      className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                        settings[item.key] ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <div className="space-y-3.5 pt-3 border-t border-slate-900/8 dark:border-white/8">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="text-[13.5px] font-medium text-slate-800 dark:text-slate-100 block">
+                    {lang === 'fr' ? 'Balance des blancs du ruban' : 'LED Strip White Balance'}
+                  </span>
+                  <span className="text-[12px] text-slate-500 dark:text-slate-400">
+                    {lang === 'fr'
+                      ? 'Corrige la dominante bleue/verte typique des rubans LED sur les blancs et teintes chaudes'
+                      : 'Corrects the cool blue/green tint of LED strips on whites and warm hues'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1 p-1 rounded-full bg-slate-900/6 dark:bg-white/6">
+                  {(
+                    [
+                      { id: 'neutral', label: lang === 'fr' ? 'Neutre' : 'Neutral', wb: [1.0, 1.0, 1.0] as [number, number, number] },
+                      { id: 'ws2812b', label: 'WS2812B', wb: [1.0, 0.84, 0.74] as [number, number, number] },
+                      { id: 'sk6812', label: 'SK6812', wb: [1.0, 0.92, 0.86] as [number, number, number] },
+                    ] as const
+                  ).map((preset) => {
+                    const wb = settings.wb ?? [1.0, 1.0, 1.0];
+                    const active =
+                      Math.abs(wb[0] - preset.wb[0]) < 0.015 &&
+                      Math.abs(wb[1] - preset.wb[1]) < 0.015 &&
+                      Math.abs(wb[2] - preset.wb[2]) < 0.015;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => onUpdateSettings({ wb: [...preset.wb] as [number, number, number] })}
+                        className={`px-3 py-1 rounded-full text-[12px] font-medium cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-white dark:bg-[#2A314A] text-slate-900 dark:text-white shadow-sm'
+                            : 'text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {(
+                [
+                  { idx: 0 as const, labelFr: 'Canal Rouge (R)', labelEn: 'Red Channel (R)', from: '#EF4444', to: '#F87171' },
+                  { idx: 1 as const, labelFr: 'Canal Vert (V)', labelEn: 'Green Channel (G)', from: '#10B981', to: '#34D399' },
+                  { idx: 2 as const, labelFr: 'Canal Bleu (B)', labelEn: 'Blue Channel (B)', from: '#3B82F6', to: '#60A5FA' },
+                ] as const
+              ).map((ch) => {
+                const wb = settings.wb ?? [1.0, 1.0, 1.0];
+                const val = wb[ch.idx];
+                return (
+                  <M3Slider
+                    key={ch.idx}
+                    label={lang === 'fr' ? ch.labelFr : ch.labelEn}
+                    value={val}
+                    min={0.3}
+                    max={1.0}
+                    step={0.01}
+                    displayValue={`${Math.round(val * 100)} %`}
+                    accentFrom={ch.from}
+                    accentTo={ch.to}
+                    onChange={(v) => {
+                      const next: [number, number, number] = [wb[0], wb[1], wb[2]];
+                      next[ch.idx] = Number(v.toFixed(2));
+                      onUpdateSettings({ wb: next });
+                    }}
+                  />
+                );
+              })}
+            </div>
+
+            <div className="space-y-4 pt-3 border-t border-slate-900/8 dark:border-white/8">
+              <div>
+                <M3Slider
+                  label={t('gamma')}
+                  value={settings.gamma}
+                  min={0.5}
+                  max={2.8}
+                  step={0.05}
+                  displayValue={settings.gamma.toFixed(2)}
+                  onChange={(v) => onUpdateSettings({ gamma: v })}
+                />
+                <p className="mt-1 text-[11.5px] text-slate-500 dark:text-slate-400">
+                  {lang === 'fr'
+                    ? '2.00 – 2.20 recommandé pour compenser la courbe linéaire des rubans WS2812B.'
+                    : '2.00 – 2.20 recommended to match linear WS2812B LEDs to an sRGB display.'}
+                </p>
+              </div>
+              <M3Slider
+                label={t('black_floor')}
+                value={settings.blackFloor}
+                min={0}
+                max={50}
+                step={1}
+                displayValue={`${settings.blackFloor} / 255`}
+                onChange={(v) => onUpdateSettings({ blackFloor: v })}
+              />
+            </div>
+          </section>
+
           <AppUpdaterPanel lang={lang} />
 
           <section className="m3-glass rounded-[28px] p-6 space-y-4">
@@ -359,7 +517,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     {t('about_title')}
                   </h2>
                   <span className="font-mono text-[12.5px] text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
-                    v2.1.4 · MIT
+                    v2.2.0 · MIT
                   </span>
                 </div>
                 <p className="mt-1 text-[13px] leading-relaxed text-slate-600 dark:text-slate-300">

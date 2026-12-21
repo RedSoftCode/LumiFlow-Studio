@@ -60,10 +60,10 @@ impl<'a> FrameView<'a> {
     }
 }
 
-/// Pixel positions for one frame size.
+/// Pixel positions for one frame size (and active letterbox/pillarbox crop).
 #[derive(Debug, Clone)]
 struct Geometry {
-    key: (usize, usize, usize, usize),
+    key: (usize, usize, usize, usize, u8, u8),
     /// Per zone: range in `cols` then range in `rows`.
     spans: Vec<[usize; 4]>,
     /// Byte offset of a sampled pixel inside its row.
@@ -75,10 +75,22 @@ struct Geometry {
 }
 
 impl Geometry {
-    fn new(rects: &[Rect], width: usize, height: usize, stride: usize, bpp: usize) -> Geometry {
+    fn new(
+        rects: &[Rect],
+        width: usize,
+        height: usize,
+        stride: usize,
+        bpp: usize,
+        crop_x_pct: u8,
+        crop_y_pct: u8,
+    ) -> Geometry {
+        let cx = f32::from(crop_x_pct.min(22)) / 100.0;
+        let cy = f32::from(crop_y_pct.min(22)) / 100.0;
+        let sx = (1.0 - 2.0 * cx).max(0.5);
+        let sy = (1.0 - 2.0 * cy).max(0.5);
         let per_zone = (BUDGET / rects.len().max(1)).clamp(64, 4096);
         let mut g = Geometry {
-            key: (width, height, stride, bpp),
+            key: (width, height, stride, bpp, crop_x_pct, crop_y_pct),
             spans: Vec::with_capacity(rects.len()),
             cols: Vec::new(),
             rows: Vec::new(),
@@ -87,10 +99,14 @@ impl Geometry {
         let px =
             |v: f32, size: usize| ((v.clamp(0.0, 1.0) * size as f32).round() as usize).min(size);
         for r in rects {
-            let x0 = px(r[0], width).min(width - 1);
-            let y0 = px(r[1], height).min(height - 1);
-            let x1 = px(r[2], width).max(x0 + 1);
-            let y1 = px(r[3], height).max(y0 + 1);
+            let rx0 = cx + r[0] * sx;
+            let ry0 = cy + r[1] * sy;
+            let rx1 = cx + r[2] * sx;
+            let ry1 = cy + r[3] * sy;
+            let x0 = px(rx0, width).min(width - 1);
+            let y0 = px(ry0, height).min(height - 1);
+            let x1 = px(rx1, width).max(x0 + 1);
+            let y1 = px(ry1, height).max(y0 + 1);
             let (zw, zh) = (x1 - x0, y1 - y0);
             // a lattice shaped like the zone: tall zones get more rows than columns
             let nx =
@@ -116,13 +132,31 @@ impl Geometry {
 pub struct Sampler {
     rects: Vec<Rect>,
     geometry: Option<Geometry>,
+    vivid: bool,
+    auto_crop: bool,
+    crop_x_pct: u8,
+    crop_y_pct: u8,
+    cand_crop: (u8, u8),
+    cand_hits: u8,
+    frame_idx: u32,
 }
 
 impl Sampler {
     pub fn new(rects: Vec<Rect>) -> Sampler {
+        Self::with_options(rects, false, false)
+    }
+
+    pub fn with_options(rects: Vec<Rect>, vivid: bool, auto_crop: bool) -> Sampler {
         Sampler {
             rects,
             geometry: None,
+            vivid,
+            auto_crop,
+            crop_x_pct: 0,
+            crop_y_pct: 0,
+            cand_crop: (0, 0),
+            cand_hits: 0,
+            frame_idx: 0,
         }
     }
 
@@ -131,13 +165,121 @@ impl Sampler {
         self.rects.len()
     }
 
+    /// Detect solid cinema black bars (letterbox / pillarbox) using 5 interior probe lines.
+    /// Returns `None` when the whole screen is dark (scene fade) so the active crop stays stable.
+    fn detect_black_bars(f: &FrameView) -> Option<(u8, u8)> {
+        if f.width < 64 || f.height < 64 {
+            return Some((0, 0));
+        }
+        let needed = (f.height - 1) * f.stride + f.width * f.bpp;
+        if f.data.len() < needed {
+            return None;
+        }
+        let [ri, gi, bi] = f.rgb;
+        let peak_at = |x: usize, y: usize| -> u8 {
+            let o = y * f.stride + x * f.bpp;
+            f.data[o + ri].max(f.data[o + gi]).max(f.data[o + bi])
+        };
+
+        // Ignore completely dark frames (fades between scenes)
+        let mut center_lit = false;
+        for &fy in &[35usize, 50, 65] {
+            for &fx in &[25usize, 50, 75] {
+                if peak_at(f.width * fx / 100, f.height * fy / 100) > 20 {
+                    center_lit = true;
+                    break;
+                }
+            }
+            if center_lit {
+                break;
+            }
+        }
+        if !center_lit {
+            return None;
+        }
+
+        const BAR_MAX: u8 = 14;
+        let xs = [20usize, 35, 50, 65, 80].map(|p| f.width * p / 100);
+        let ys = [20usize, 35, 50, 65, 80].map(|p| f.height * p / 100);
+
+        let mut top_pct = 0u8;
+        let mut bot_pct = 0u8;
+        for pct in 1..=22u8 {
+            let y = (f.height * usize::from(pct) / 100).min(f.height - 1);
+            if xs.iter().all(|&x| peak_at(x, y) <= BAR_MAX) {
+                top_pct = pct;
+            } else {
+                break;
+            }
+        }
+        for pct in 1..=22u8 {
+            let y = f.height.saturating_sub(1 + f.height * usize::from(pct) / 100);
+            if xs.iter().all(|&x| peak_at(x, y) <= BAR_MAX) {
+                bot_pct = pct;
+            } else {
+                break;
+            }
+        }
+        let crop_y = top_pct.min(bot_pct);
+        let crop_y = if crop_y >= 3 { crop_y } else { 0 };
+
+        let mut left_pct = 0u8;
+        let mut right_pct = 0u8;
+        for pct in 1..=22u8 {
+            let x = (f.width * usize::from(pct) / 100).min(f.width - 1);
+            if ys.iter().all(|&y| peak_at(x, y) <= BAR_MAX) {
+                left_pct = pct;
+            } else {
+                break;
+            }
+        }
+        for pct in 1..=22u8 {
+            let x = f.width.saturating_sub(1 + f.width * usize::from(pct) / 100);
+            if ys.iter().all(|&y| peak_at(x, y) <= BAR_MAX) {
+                right_pct = pct;
+            } else {
+                break;
+            }
+        }
+        let crop_x = left_pct.min(right_pct);
+        let crop_x = if crop_x >= 3 { crop_x } else { 0 };
+
+        Some((crop_x, crop_y))
+    }
+
     /// Writes one 0-255 color per zone into `out` (its memory is reused). Returns false, leaving
     /// `out` untouched, when the frame is unusable (bad size, buffer too short).
     pub fn sample(&mut self, f: &FrameView, out: &mut Vec<Rgbf>) -> bool {
         if !f.is_valid() || self.rects.is_empty() {
             return false;
         }
-        let key = (f.width, f.height, f.stride, f.bpp);
+        if self.auto_crop && self.frame_idx % 10 == 0 {
+            if let Some(det) = Self::detect_black_bars(f) {
+                if det == (self.crop_x_pct, self.crop_y_pct) {
+                    self.cand_hits = 0;
+                } else if det == self.cand_crop {
+                    self.cand_hits = self.cand_hits.saturating_add(1);
+                    if self.cand_hits >= 3 {
+                        self.crop_x_pct = det.0;
+                        self.crop_y_pct = det.1;
+                        self.cand_hits = 0;
+                    }
+                } else {
+                    self.cand_crop = det;
+                    self.cand_hits = 1;
+                }
+            }
+        }
+        self.frame_idx = self.frame_idx.wrapping_add(1);
+
+        let key = (
+            f.width,
+            f.height,
+            f.stride,
+            f.bpp,
+            self.crop_x_pct,
+            self.crop_y_pct,
+        );
         if self.geometry.as_ref().is_none_or(|g| g.key != key) {
             self.geometry = Some(Geometry::new(
                 &self.rects,
@@ -145,6 +287,8 @@ impl Sampler {
                 f.height,
                 f.stride,
                 f.bpp,
+                self.crop_x_pct,
+                self.crop_y_pct,
             ));
         }
         let g = self.geometry.as_ref().unwrap();
@@ -154,24 +298,56 @@ impl Sampler {
         let lut = to_linear_lut();
         let [ri, gi, bi] = f.rgb;
         out.clear();
-        for s in &g.spans {
-            let (cols, rows) = (&g.cols[s[0]..s[1]], &g.rows[s[2]..s[3]]);
-            let (mut r, mut gr, mut b) = (0u32, 0u32, 0u32);
-            for &row in rows {
-                let line = &f.data[row..];
-                for &col in cols {
-                    let p = &line[col..col + f.bpp];
-                    r += u32::from(lut[usize::from(p[ri])]);
-                    gr += u32::from(lut[usize::from(p[gi])]);
-                    b += u32::from(lut[usize::from(p[bi])]);
+        if self.vivid {
+            for s in &g.spans {
+                let (cols, rows) = (&g.cols[s[0]..s[1]], &g.rows[s[2]..s[3]]);
+                let (mut r, mut gr, mut b, mut w_sum) = (0u64, 0u64, 0u64, 0u64);
+                for &row in rows {
+                    let line = &f.data[row..];
+                    for &col in cols {
+                        let p = &line[col..col + f.bpp];
+                        let (pr, pg, pb) = (p[ri], p[gi], p[bi]);
+                        let maxc = pr.max(pg).max(pb);
+                        let minc = pr.min(pg).min(pb);
+                        let chroma = u64::from(maxc - minc);
+                        let w = if maxc < 10 {
+                            2u64
+                        } else {
+                            8u64 + (chroma * chroma) / 1024
+                        };
+                        r += w * u64::from(lut[usize::from(pr)]);
+                        gr += w * u64::from(lut[usize::from(pg)]);
+                        b += w * u64::from(lut[usize::from(pb)]);
+                        w_sum += w;
+                    }
                 }
+                let denom = w_sum.max(1) as f32 * 65535.0;
+                out.push([
+                    to_srgb(r as f32 / denom),
+                    to_srgb(gr as f32 / denom),
+                    to_srgb(b as f32 / denom),
+                ]);
             }
-            let n = (cols.len() * rows.len()) as f32 * 65535.0;
-            out.push([
-                to_srgb(r as f32 / n),
-                to_srgb(gr as f32 / n),
-                to_srgb(b as f32 / n),
-            ]);
+        } else {
+            for s in &g.spans {
+                let (cols, rows) = (&g.cols[s[0]..s[1]], &g.rows[s[2]..s[3]]);
+                let (mut r, mut gr, mut b) = (0u32, 0u32, 0u32);
+                for &row in rows {
+                    let line = &f.data[row..];
+                    for &col in cols {
+                        let p = &line[col..col + f.bpp];
+                        r += u32::from(lut[usize::from(p[ri])]);
+                        gr += u32::from(lut[usize::from(p[gi])]);
+                        b += u32::from(lut[usize::from(p[bi])]);
+                    }
+                }
+                let n = (cols.len() * rows.len()) as f32 * 65535.0;
+                out.push([
+                    to_srgb(r as f32 / n),
+                    to_srgb(gr as f32 / n),
+                    to_srgb(b as f32 / n),
+                ]);
+            }
         }
         true
     }
@@ -497,5 +673,46 @@ mod tests {
         });
         assert_eq!(m.take(&mut out, Duration::from_secs(2)), Err("gone".into()));
         t.join().unwrap();
+    }
+
+    #[test]
+    fn vivid_sampling_preserves_border_accent_over_grey() {
+        // 25% vivid blue, 75% dark grey: vivid sampling keeps strong blue vs flat average
+        let img = image(200, 100, 0, |x, _| {
+            if x < 50 {
+                [0, 120, 255]
+            } else {
+                [35, 35, 35]
+            }
+        });
+        let view = FrameView::packed(&img, 200, 100, 4, [2, 1, 0]);
+        let mut flat = Sampler::with_options(vec![[0.0, 0.0, 1.0, 1.0]], false, false);
+        let mut vivid = Sampler::with_options(vec![[0.0, 0.0, 1.0, 1.0]], true, false);
+        let (mut a, mut b) = (Vec::new(), Vec::new());
+        assert!(flat.sample(&view, &mut a));
+        assert!(vivid.sample(&view, &mut b));
+        assert!(b[0][2] > a[0][2] + 35.0, "vivid={:?} flat={:?}", b[0], a[0]);
+    }
+
+    #[test]
+    fn auto_crop_skips_letterbox_bars() {
+        // 15% black bars top and bottom, bright red movie content inside
+        let (w, h) = (320, 200);
+        let img = image(w, h, 0, |_, y| {
+            if y < 30 || y >= 170 {
+                [0, 0, 0]
+            } else {
+                [240, 40, 20]
+            }
+        });
+        let view = FrameView::packed(&img, w, h, 4, [2, 1, 0]);
+        let mut s = Sampler::with_options(zone_rects([2, 3, 2, 3], 0.10), true, true);
+        let mut out = Vec::new();
+        // Run 35 frames so 3 hysteresis checks confirm the letterbox crop
+        for _ in 0..35 {
+            assert!(s.sample(&view, &mut out));
+        }
+        // Top zone (index 2) must now see red movie content instead of black bar
+        assert!(out[2][0] > 180.0, "top zone should read red past black bar: {:?}", out[2]);
     }
 }

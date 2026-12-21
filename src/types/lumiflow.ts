@@ -98,6 +98,10 @@ export interface LumiFlowSettings {
   warmth: number; // -1..1
   gamma: number; // 0.5..3
   blackFloor: number; // 0..60
+  wb: [number, number, number]; // per-channel RGB white balance (0.2..1.0)
+  vividSampling: boolean; // chroma-weighted border sampling
+  autoCrop: boolean; // automatic 21:9 letterbox / 4:3 pillarbox detection
+  hdrBoost: boolean; // Windows HDR SDR-capture compensation
   depth: number; // 0.05..0.5
   singleColor: boolean;
   autostart: boolean;

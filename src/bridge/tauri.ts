@@ -57,6 +57,10 @@ export interface TauriRawSettings {
   black: number;
   gamma: number;
   warmth: number;
+  wb?: [number, number, number];
+  vivid_sampling?: boolean;
+  auto_crop?: boolean;
+  hdr_boost?: boolean;
   single: boolean;
   off_on_exit: boolean;
   autostart: boolean;
@@ -178,6 +182,20 @@ export function mapRawSettingsToStudio(
     blackFloor: typeof raw.black === 'number' ? raw.black : fallback.blackFloor,
     gamma: typeof raw.gamma === 'number' ? raw.gamma : fallback.gamma,
     warmth: typeof raw.warmth === 'number' ? raw.warmth : fallback.warmth,
+    wb:
+      Array.isArray(raw.wb) && raw.wb.length === 3
+        ? [
+            Number(raw.wb[0]) || fallback.wb[0],
+            Number(raw.wb[1]) || fallback.wb[1],
+            Number(raw.wb[2]) || fallback.wb[2],
+          ]
+        : fallback.wb,
+    vividSampling:
+      typeof raw.vivid_sampling === 'boolean' ? raw.vivid_sampling : fallback.vividSampling,
+    autoCrop:
+      typeof raw.auto_crop === 'boolean' ? raw.auto_crop : fallback.autoCrop,
+    hdrBoost:
+      typeof raw.hdr_boost === 'boolean' ? raw.hdr_boost : fallback.hdrBoost,
     singleColor: typeof raw.single === 'boolean' ? raw.single : fallback.singleColor,
     offOnExit: typeof raw.off_on_exit === 'boolean' ? raw.off_on_exit : fallback.offOnExit,
     autostart: typeof raw.autostart === 'boolean' ? raw.autostart : fallback.autostart,
@@ -211,6 +229,10 @@ export function mapStudioSettingsToRaw(
     black: settings.blackFloor,
     gamma: settings.gamma,
     warmth: settings.warmth,
+    wb: settings.wb,
+    vivid_sampling: settings.vividSampling,
+    auto_crop: settings.autoCrop,
+    hdr_boost: settings.hdrBoost,
     single: settings.singleColor,
     off_on_exit: settings.offOnExit,
     autostart: settings.autostart,

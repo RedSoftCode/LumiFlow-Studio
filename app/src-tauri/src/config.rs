@@ -12,6 +12,7 @@ pub fn to_json(s: &Settings) -> Value {
         "reverse": s.reverse, "rotate": s.rotate, "fps": s.fps, "smooth": s.smooth,
         "attack": s.attack, "saturation": s.saturation, "gain": s.gain, "brightness": s.brightness,
         "black": s.black, "gamma": s.gamma, "warmth": s.warmth,
+        "wb": s.wb, "vivid_sampling": s.vivid_sampling, "auto_crop": s.auto_crop, "hdr_boost": s.hdr_boost,
         "single": s.single, "off_on_exit": s.off_on_exit, "autostart": s.autostart, "login": s.login,
         "preset": s.preset, "lang": s.lang, "close_action": s.close_action,
     })
@@ -49,6 +50,9 @@ pub fn apply_json(s: &mut Settings, v: &Value) {
     boolean(v, "reverse", &mut s.reverse);
     boolean(v, "layout_manual", &mut s.layout_manual);
     boolean(v, "single", &mut s.single);
+    boolean(v, "vivid_sampling", &mut s.vivid_sampling);
+    boolean(v, "auto_crop", &mut s.auto_crop);
+    boolean(v, "hdr_boost", &mut s.hdr_boost);
     boolean(v, "off_on_exit", &mut s.off_on_exit);
     boolean(v, "autostart", &mut s.autostart);
     boolean(v, "login", &mut s.login);
@@ -73,6 +77,15 @@ pub fn apply_json(s: &mut Settings, v: &Value) {
         if a.len() == 4 {
             for (i, x) in a.iter().enumerate() {
                 s.layout[i] = x.as_f64().unwrap_or(0.0).max(0.0) as u32;
+            }
+        }
+    }
+    if let Some(a) = v.get("wb").and_then(Value::as_array) {
+        if a.len() == 3 {
+            for (i, x) in a.iter().enumerate() {
+                if let Some(val) = x.as_f64() {
+                    s.wb[i] = val as f32;
+                }
             }
         }
     }
@@ -116,11 +129,15 @@ mod tests {
         let mut s = Settings::default();
         apply_json(
             &mut s,
-            &json!({"ip": "1.2.3.4", "fps": 9999, "layout": [1, 2, 3, 4], "reverse": true, "bogus": 1}),
+            &json!({
+                "ip": "1.2.3.4", "fps": 9999, "layout": [1, 2, 3, 4], "reverse": true,
+                "wb": [1.0, 0.84, 0.74], "vivid_sampling": false, "auto_crop": false, "hdr_boost": true,
+                "bogus": 1
+            }),
         );
         assert_eq!(
-            (s.ip.as_str(), s.fps, s.layout, s.reverse),
-            ("1.2.3.4", lumiflow_core::settings::FPS, [1, 2, 3, 4], true)
+            (s.ip.as_str(), s.fps, s.layout, s.reverse, s.wb, s.vivid_sampling, s.auto_crop, s.hdr_boost),
+            ("1.2.3.4", lumiflow_core::settings::FPS, [1, 2, 3, 4], true, [1.0, 0.84, 0.74], false, false, true)
         );
         let mut t = Settings::default();
         apply_json(&mut t, &to_json(&s));

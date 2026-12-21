@@ -37,6 +37,14 @@ pub struct Settings {
     pub gamma: f32,
     /// -1 cool .. +1 warm, 0 = neutral
     pub warmth: f32,
+    /// Per-channel RGB white balance calibration (0.2..=1.0 each), e.g. [1.0, 0.84, 0.74] for WS2812B
+    pub wb: [f32; 3],
+    /// Weight colorful edge pixels higher than dull grey/dark backgrounds
+    pub vivid_sampling: bool,
+    /// Automatically detect and skip cinema black bars (21:9 letterbox / 4:3 pillarbox)
+    pub auto_crop: bool,
+    /// Tone-mapping compensation for Windows HDR 8-bit DXGI capture
+    pub hdr_boost: bool,
     /// one color for the whole strip
     pub single: bool,
     pub off_on_exit: bool,
@@ -73,6 +81,10 @@ impl Default for Settings {
             black: 0.0,
             gamma: 1.0,
             warmth: 0.0,
+            wb: [1.0, 1.0, 1.0],
+            vivid_sampling: true,
+            auto_crop: true,
+            hdr_boost: false,
             single: false,
             off_on_exit: false,
             autostart: false,
@@ -103,6 +115,9 @@ impl Settings {
         self.black = self.black.clamp(0.0, 60.0);
         self.gamma = self.gamma.clamp(0.5, 3.0);
         self.warmth = self.warmth.clamp(-1.0, 1.0);
+        for c in &mut self.wb {
+            *c = c.clamp(0.2, 1.0);
+        }
         self.depth = self.depth.clamp(0.05, 0.5);
         self.leds = self.leds.min(1000);
         self.rotate = self.rotate.min(1000);

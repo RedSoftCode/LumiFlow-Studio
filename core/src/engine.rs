@@ -74,9 +74,43 @@ pub struct Shared {
     pub backend: String,
 }
 
+#[derive(Debug, Clone, Copy)]
+struct LiveParams {
+    version: u64,
+    look: Look,
+    saturation: f32,
+    gain: f32,
+    brightness: f32,
+    smooth: f32,
+    attack: f32,
+    off_on_exit: bool,
+}
+
+impl LiveParams {
+    fn from_settings(s: &Settings, version: u64) -> Self {
+        Self {
+            version,
+            look: Look {
+                black: s.black,
+                gamma: s.gamma,
+                warmth: s.warmth,
+                wb: s.wb,
+                hdr_boost: s.hdr_boost,
+            },
+            saturation: s.saturation,
+            gain: s.gain,
+            brightness: s.brightness,
+            smooth: s.smooth,
+            attack: s.attack,
+            off_on_exit: s.off_on_exit,
+        }
+    }
+}
+
 pub struct Engine {
     stop: Arc<AtomicBool>,
     shared: Arc<Mutex<Shared>>,
+    live: Arc<Mutex<LiveParams>>,
     handle: Option<JoinHandle<()>>,
 }
 
@@ -94,12 +128,22 @@ impl Engine {
             mode: mode.as_str().into(),
             ..Default::default()
         }));
-        let (s2, sh2) = (stop.clone(), shared.clone());
-        let handle = thread::spawn(move || run(settings, mode, driver, source, &s2, &sh2));
+        let live = Arc::new(Mutex::new(LiveParams::from_settings(&settings, 0)));
+        let (s2, sh2, lv2) = (stop.clone(), shared.clone(), live.clone());
+        let handle = thread::spawn(move || run(settings, mode, driver, source, &s2, &sh2, &lv2));
         Engine {
             stop,
             shared,
+            live,
             handle: Some(handle),
+        }
+    }
+
+    /// Hot-reload color calibration & smoothing parameters while sync is running (no reconnect).
+    pub fn update_live(&self, settings: &Settings) {
+        if let Ok(mut lv) = self.live.lock() {
+            let next_ver = lv.version.wrapping_add(1);
+            *lv = LiveParams::from_settings(settings, next_ver);
         }
     }
 
@@ -205,6 +249,7 @@ fn run(
     mut source: Option<Box<dyn FrameSource>>,
     stop: &AtomicBool,
     shared: &Mutex<Shared>,
+    live: &Mutex<LiveParams>,
 ) {
     let info = driver.info();
     // The processing rate depends on the light (wired strips can follow faster than Wi-Fi ones).
@@ -255,7 +300,10 @@ fn run(
                 settings.rotate as usize,
             )
         };
-        src.configure(settings.fps, Sampler::new(rects));
+        src.configure(
+            settings.fps,
+            Sampler::with_options(rects, settings.vivid_sampling, settings.auto_crop),
+        );
         if let Err(e) = src.start() {
             return fail(shared, "capture_failed", e);
         }
@@ -289,13 +337,15 @@ fn run(
             leds,
             stop,
             shared,
+            live,
         ),
     }
 
     if captured {
         source.as_mut().unwrap().stop();
     }
-    driver.stop(settings.off_on_exit);
+    let off_on_exit = live.lock().map(|lv| lv.off_on_exit).unwrap_or(settings.off_on_exit);
+    driver.stop(off_on_exit);
     set(shared, |s| {
         if s.state != "error" {
             s.state = "stopped".into();
@@ -329,15 +379,16 @@ fn sync_loop(
     leds: usize,
     stop: &AtomicBool,
     shared: &Mutex<Shared>,
+    live: &Mutex<LiveParams>,
 ) {
     let interval = Duration::from_secs_f32(1.0 / cfg.fps.max(1.0));
-    let look = Look {
-        black: cfg.black,
-        gamma: cfg.gamma,
-        warmth: cfg.warmth,
-    };
+    let mut params = live
+        .lock()
+        .map(|lv| *lv)
+        .unwrap_or_else(|_| LiveParams::from_settings(cfg, 0));
     // Every buffer is allocated once: the loop itself never allocates.
     let mut fresh: Vec<Rgbf> = Vec::new(); // zone colors of the latest frame
+    let mut blended: Vec<Rgbf> = Vec::new(); // gently spatially-smoothed perimeter colors
     let mut targets: Vec<Rgbf> = Vec::new(); // the same after the user's color settings
     let mut cur: Vec<Rgbf> = Vec::new(); // what the LEDs show (smoothed toward `targets`)
     let mut frame: Vec<Led> = vec![[0; 3]; leds];
@@ -352,7 +403,7 @@ fn sync_loop(
         // Waiting for a frame is the idle state. While the LEDs are still fading toward their
         // target, wake up in time for the next step anyway: a still screen sends no frames.
         let wait = if settled {
-            Duration::from_millis(250)
+            Duration::from_millis(80)
         } else {
             interval.mul_f32(1.5)
         };
@@ -360,15 +411,46 @@ fn sync_loop(
             Ok(got) => got,
             Err(e) => return fail(shared, "runtime", e),
         };
+        let mut live_changed = false;
+        if let Ok(lv) = live.lock() {
+            if lv.version != params.version {
+                params = *lv;
+                live_changed = true;
+            }
+        }
         let now = Instant::now();
         if got {
             frames += 1;
+        }
+        if got || (live_changed && !fresh.is_empty()) {
+            // Gentle 3-LED circular spatial blend eliminates single-pixel UI icon spikes
+            // while keeping border transitions crisp.
+            let src_colors: &[Rgbf] = if !cfg.single && fresh.len() >= 16 {
+                blended.clear();
+                let n = fresh.len();
+                for i in 0..n {
+                    let prev = fresh[(i + n - 1) % n];
+                    let curr = fresh[i];
+                    let next = fresh[(i + 1) % n];
+                    blended.push([
+                        0.12 * prev[0] + 0.76 * curr[0] + 0.12 * next[0],
+                        0.12 * prev[1] + 0.76 * curr[1] + 0.12 * next[1],
+                        0.12 * prev[2] + 0.76 * curr[2] + 0.12 * next[2],
+                    ]);
+                }
+                &blended
+            } else {
+                &fresh
+            };
             targets.clear();
-            targets.extend(
-                fresh
-                    .iter()
-                    .map(|&c| adjust(look.apply(c), cfg.saturation, cfg.gain, cfg.brightness)),
-            );
+            targets.extend(src_colors.iter().map(|&c| {
+                adjust(
+                    params.look.apply(c),
+                    params.saturation,
+                    params.gain,
+                    params.brightness,
+                )
+            }));
             if cur.len() != targets.len() {
                 cur.clone_from(&targets); // first frame: show it at once
             }
@@ -384,7 +466,7 @@ fn sync_loop(
         if !settled {
             let steps = now.duration_since(last_step).as_secs_f32().min(0.25) * FPS;
             last_step = now;
-            settled = smooth_toward(&mut cur, &targets, cfg.smooth, cfg.attack, steps);
+            settled = smooth_toward(&mut cur, &targets, params.smooth, params.attack, steps);
             if cfg.single {
                 frame.fill(to_u8(cur[0]));
             } else {

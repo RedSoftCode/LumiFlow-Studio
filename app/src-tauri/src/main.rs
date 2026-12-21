@@ -264,21 +264,58 @@ fn get_state(state: State<'_, AppState>) -> Value {
 #[tauri::command]
 fn save_settings(app: AppHandle, state: State<'_, AppState>, settings: Value) {
     let mut s = state.settings.lock().unwrap();
+    let prev = s.clone();
     let login = s.login;
     config::apply_json(&mut s, &settings);
     config::save(&state.config_path, &s);
+    let updated = s.clone();
     if debug_log::is_enabled() {
         debug_log::push(
             "INFO",
             "CFG",
             format!(
-                "save_settings: driver={} ip='{}' bridge='{}' leds={} lang={} login={} close={}",
-                s.driver, s.ip, s.bridge, s.leds, s.lang, s.login, s.close_action
+                "save_settings: driver={} ip='{}' bridge='{}' leds={} gamma={:.2} wb=[{:.2},{:.2},{:.2}] vivid={} crop={} hdr={}",
+                s.driver, s.ip, s.bridge, s.leds, s.gamma, s.wb[0], s.wb[1], s.wb[2], s.vivid_sampling, s.auto_crop, s.hdr_boost
             ),
         );
     }
     let login = (login != s.login).then_some(s.login);
     drop(s);
+
+    // Structural changes (driver/port/layout/sampling options) require an engine restart;
+    // color calibration & smoothing sliders hot-reload seamlessly with zero reconnect.
+    let needs_restart = prev.driver != updated.driver
+        || prev.ip != updated.ip
+        || prev.bridge != updated.bridge
+        || prev.leds != updated.leds
+        || prev.layout != updated.layout
+        || prev.layout_manual != updated.layout_manual
+        || prev.corner != updated.corner
+        || prev.reverse != updated.reverse
+        || prev.rotate != updated.rotate
+        || prev.single != updated.single
+        || (prev.depth - updated.depth).abs() > 1e-4
+        || prev.vivid_sampling != updated.vivid_sampling
+        || prev.auto_crop != updated.auto_crop;
+
+    let restart_mode = {
+        let guard = state.engine.lock().unwrap();
+        if let Some(engine) = guard.as_ref().filter(|e| e.is_running()) {
+            if needs_restart {
+                Some(Mode::parse(&engine.snapshot().mode))
+            } else {
+                engine.update_live(&updated);
+                None
+            }
+        } else {
+            None
+        }
+    };
+    if let Some(mode) = restart_mode {
+        let app_clone = app.clone();
+        std::thread::spawn(move || start_engine(&app_clone, mode));
+    }
+
     if let Some(on) = login {
         desktop::set_login(&app, on);
     }

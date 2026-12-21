@@ -3,6 +3,15 @@
 The desktop application and the board firmware maintain independent version numbers.
 Firmware history: [`firmware/CHANGELOG.md`](firmware/CHANGELOG.md).
 
+## 2.2.0
+
+- **Précision des couleurs & bords (moteur `lumiflow-core`)** :
+  - Saturation perceptuelle Rec.709 préservant la teinte exacte (l'orange, le jaune et le violet ne dérivent plus) et plancher de noir proportionnel sans casser les teintes sombres.
+  - **Échantillonnage intelligent des bords** (`vivid_sampling`) pondéré par la chrominance pour que les accents colorés en bordure ne soient plus délavés par les fonds gris/sombres, combiné à un léger lissage spatial sur 3 LEDs.
+  - **Détection automatique des bandes noires cinéma 21:9 / 4:3** (`auto_crop`) avec hystérésis pour échantillonner directement le vrai bord de l'image.
+  - **Balance des blancs par canal R/V/B** (`wb`) avec préréglages 1 clic (**Neutre**, **WS2812B**, **SK6812**) et **Compensation HDR Windows** (`hdr_boost`) dans **Réglages → Précision des couleurs & bords**.
+- **Calibration en direct (hot-reload)** : tous les curseurs couleur, gamma, balance des blancs, HDR, saturation et fluidité s'appliquent instantanément sur le ruban LED pendant la synchro, sans reconnexion USB ni clignotement.
+
 ## 2.1.4
 
 - **Firmware `0.5.3` (ESP32-S2 Matter)** : activation du profil mémoire `qio_qspi` pour initialiser la PSRAM 2 Mo de la LOLIN S2 Mini, appel `Matter.selectNetwork(MATTER_NETWORK_WIFI, true)`, et réduction de l'empreinte DRAM interne (~9 Ko libérés via buffers paresseux et `MAX_LEDS=400` sur le build Matter) afin de garantir le démarrage complet de la pile Matter et la génération du QR code Google Home.

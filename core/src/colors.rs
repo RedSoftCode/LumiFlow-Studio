@@ -2,47 +2,29 @@
 
 pub type Rgbf = [f32; 3];
 
-fn rgb_to_hsv(r: f32, g: f32, b: f32) -> (f32, f32, f32) {
-    let maxc = r.max(g).max(b);
-    let minc = r.min(g).min(b);
-    let v = maxc;
-    if minc == maxc {
-        return (0.0, 0.0, v);
-    }
-    let span = maxc - minc;
-    let s = span / maxc;
-    let (rc, gc, bc) = ((maxc - r) / span, (maxc - g) / span, (maxc - b) / span);
-    let h = if r == maxc {
-        bc - gc
-    } else if g == maxc {
-        2.0 + rc - bc
-    } else {
-        4.0 + gc - rc
-    };
-    ((h / 6.0).rem_euclid(1.0), s, v)
-}
-
-fn hsv_to_rgb(h: f32, s: f32, v: f32) -> (f32, f32, f32) {
-    if s == 0.0 {
-        return (v, v, v);
-    }
-    let i = (h * 6.0).floor();
-    let f = h * 6.0 - i;
-    let (p, q, t) = (v * (1.0 - s), v * (1.0 - s * f), v * (1.0 - s * (1.0 - f)));
-    match (i as i32).rem_euclid(6) {
-        0 => (v, t, p),
-        1 => (q, v, p),
-        2 => (p, v, t),
-        3 => (p, q, v),
-        4 => (t, p, v),
-        _ => (v, p, q),
-    }
-}
-
-/// Apply saturation / image gain / master brightness (1-100) to a 0-255 color.
+/// Apply perceptual luminance-preserving saturation, image gain, and master brightness (1-100)
+/// to a 0-255 color without twisting hues (orange stays orange, purple stays purple).
 pub fn adjust(rgb: Rgbf, saturation: f32, gain: f32, brightness: f32) -> Rgbf {
-    let (h, s, v) = rgb_to_hsv(rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0);
-    let (r, g, b) = hsv_to_rgb(h, (s * saturation).min(1.0), (v * gain).min(1.0));
+    let r0 = (rgb[0] / 255.0).clamp(0.0, 1.0);
+    let g0 = (rgb[1] / 255.0).clamp(0.0, 1.0);
+    let b0 = (rgb[2] / 255.0).clamp(0.0, 1.0);
+    // Rec.709 luminance preserves perceived brightness and keeps pure hues faithful
+    let luma = 0.2126 * r0 + 0.7152 * g0 + 0.0722 * b0;
+    let mut r = (luma + (r0 - luma) * saturation).max(0.0);
+    let mut g = (luma + (g0 - luma) * saturation).max(0.0);
+    let mut b = (luma + (b0 - luma) * saturation).max(0.0);
+    // Preserve hue ratio if saturation boost pushes a channel above 1.0
+    let peak = r.max(g).max(b);
+    if peak > 1.0 {
+        let s = 1.0 / peak;
+        r *= s;
+        g *= s;
+        b *= s;
+    }
+    let scale = gain.max(0.0);
+    let r = (r * scale).min(1.0);
+    let g = (g * scale).min(1.0);
+    let b = (b * scale).min(1.0);
     let k = 255.0 * brightness / 100.0;
     [r * k, g * k, b * k]
 }
@@ -51,13 +33,17 @@ pub fn adjust(rgb: Rgbf, saturation: f32, gain: f32, brightness: f32) -> Rgbf {
 /// Defaults are neutral (the color is returned unchanged).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Look {
-    /// 0-255 input level below which a channel is switched off (with a soft ramp above it), so
-    /// dark scenes and letterbox bars do not glow grey.
+    /// 0-255 input level below which a zone is switched off (scaled uniformly across R/G/B so
+    /// dark colors keep their true hue while black/letterbox bars stay off).
     pub black: f32,
-    /// 1 = linear; above 1 darkens mid-tones (more contrast), below 1 lightens them.
+    /// 1 = linear; ~2.1-2.2 matches linear WS2812B LEDs to an sRGB monitor.
     pub gamma: f32,
     /// -1 (cooler, less red) .. +1 (warmer, less blue)
     pub warmth: f32,
+    /// Per-channel RGB white balance multipliers (0.2..=1.0), e.g. [1.0, 0.84, 0.74] for WS2812B.
+    pub wb: [f32; 3],
+    /// Compensate washed-out 8-bit DXGI capture when Windows HDR is enabled.
+    pub hdr_boost: bool,
 }
 
 impl Default for Look {
@@ -66,6 +52,8 @@ impl Default for Look {
             black: 0.0,
             gamma: 1.0,
             warmth: 0.0,
+            wb: [1.0, 1.0, 1.0],
+            hdr_boost: false,
         }
     }
 }
@@ -79,17 +67,43 @@ impl Look {
         if self.is_neutral() {
             return c;
         }
-        let gains = [
-            1.0 - 0.25 * (-self.warmth).max(0.0),
-            1.0 - 0.10 * self.warmth.abs(),
-            1.0 - 0.35 * self.warmth.max(0.0),
-        ];
         let mut out = c;
-        for i in 0..3 {
-            let mut v = c[i];
-            if self.black > 0.0 {
-                v = ((v - self.black) / (255.0 - self.black)).max(0.0) * 255.0;
+
+        // 1. Hue-preserving black floor: scale all channels equally based on peak brightness
+        if self.black > 0.0 {
+            let maxc = out[0].max(out[1]).max(out[2]);
+            if maxc <= self.black {
+                return [0.0, 0.0, 0.0];
             }
+            let target_peak = ((maxc - self.black) / (255.0 - self.black)) * 255.0;
+            let ratio = target_peak / maxc;
+            for v in &mut out {
+                *v *= ratio;
+            }
+        }
+
+        // 2. Windows HDR SDR-capture compensation (restores washed-out contrast & chroma)
+        if self.hdr_boost {
+            let mut lin = [0.0f32; 3];
+            for i in 0..3 {
+                let n = ((out[i] / 255.0) - 0.025).max(0.0) / 0.975;
+                lin[i] = n.clamp(0.0, 1.0).powf(1.25);
+            }
+            let luma = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+            for i in 0..3 {
+                lin[i] = (luma + (lin[i] - luma) * 1.28).clamp(0.0, 1.0);
+                out[i] = lin[i] * 255.0;
+            }
+        }
+
+        // 3. LED gamma + warmth + per-channel white balance calibration
+        let gains = [
+            (1.0 - 0.25 * (-self.warmth).max(0.0)) * self.wb[0],
+            (1.0 - 0.10 * self.warmth.abs()) * self.wb[1],
+            (1.0 - 0.35 * self.warmth.max(0.0)) * self.wb[2],
+        ];
+        for i in 0..3 {
+            let mut v = out[i];
             if (self.gamma - 1.0).abs() > f32::EPSILON {
                 v = 255.0 * (v / 255.0).clamp(0.0, 1.0).powf(self.gamma);
             }
@@ -283,5 +297,39 @@ mod tests {
     #[test]
     fn hex_and_clamp() {
         assert_eq!(to_hex(to_u8([300.0, -5.0, 127.6])), "#ff0080");
+    }
+
+    #[test]
+    fn black_floor_preserves_hue_of_dark_colors() {
+        let l = Look {
+            black: 15.0,
+            ..Look::default()
+        };
+        // Deep orange (180, 14, 0): old per-channel subtraction killed green to 0 (pure red)
+        let out = l.apply([180.0, 14.0, 0.0]);
+        assert!(out[1] > 10.0, "green channel should be preserved: {out:?}");
+        assert!((out[1] / out[0] - 14.0 / 180.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn white_balance_calibrates_channels() {
+        let l = Look {
+            wb: [1.0, 0.84, 0.74],
+            ..Look::default()
+        };
+        let out = l.apply([255.0, 255.0, 255.0]);
+        assert!((out[0] - 255.0).abs() < 0.1);
+        assert!((out[1] - 255.0 * 0.84).abs() < 0.5);
+        assert!((out[2] - 255.0 * 0.74).abs() < 0.5);
+    }
+
+    #[test]
+    fn hdr_boost_restores_chroma_and_contrast() {
+        let l = Look {
+            hdr_boost: true,
+            ..Look::default()
+        };
+        let out = l.apply([160.0, 110.0, 90.0]);
+        assert!(out[0] - out[2] > 70.0, "chroma should be enhanced: {out:?}");
     }
 }
