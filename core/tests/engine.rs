@@ -233,6 +233,8 @@ fn a_still_screen_still_finishes_the_fade_and_keeps_the_light_alive() {
         black: settings.black,
         gamma: settings.gamma,
         warmth: settings.warmth,
+        wb: settings.wb,
+        hdr_boost: settings.hdr_boost,
     };
     let red = to_u8(adjust(
         look.apply([120.0, 90.0, 90.0]),
